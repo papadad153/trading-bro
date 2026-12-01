@@ -3,7 +3,7 @@ import { supabase } from './lib/supabase.js';
 import { useUserData } from './hooks/useUserData.js';
 import { useTickers } from './hooks/useMarket.js';
 import { notify, onToast } from './lib/notify.js';
-import { fmtPrice, baseAsset, fmtUsd } from './lib/format.js';
+import { fmtPrice, baseAsset, fmtUsd, fmtSgt } from './lib/format.js';
 import { fmtDuration } from './lib/signals.js';
 import Auth from './components/Auth.jsx';
 import TradeView from './components/TradeView.jsx';
@@ -93,6 +93,7 @@ function Main({ user }) {
             </button>
           ))}
         </nav>
+        <SgtClock />
         <div className="who muted small">{data.profile?.display_name || user.email}</div>
       </header>
 
@@ -138,4 +139,10 @@ function NewPassword({ onDone }) {
       {err && <div className="error small">{err}</div>}
     </form></div>
   );
+}
+
+function SgtClock() {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
+  return <div className="clock">{fmtSgt(now, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })} <span>SGT</span></div>;
 }

@@ -4,7 +4,7 @@ import MarketsList from './MarketsList.jsx';
 import { useCandles } from '../hooks/useMarket.js';
 import { TIMEFRAMES, SOURCES, tfMs } from '../lib/market.js';
 import { computeIndicators, scanSignals, evaluateBar, positionSize, holdStats, holdingPlan, fmtDuration, MIN_CONFIDENCE } from '../lib/signals.js';
-import { fmtPrice, fmtPct, fmtUsd, baseAsset } from '../lib/format.js';
+import { fmtPrice, fmtPct, fmtUsd, baseAsset, fmtSgt } from '../lib/format.js';
 import { notify } from '../lib/notify.js';
 
 const INDICATORS = [
@@ -125,6 +125,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
               <div className="signal-action">
                 <span className={`badge ${fresh.side}`}>{fresh.side === 'long' ? 'BUY LIMIT' : 'SELL LIMIT'}</span>
                 <span className="conf">{fresh.confidence}% confidence</span>
+                <span className="muted small">{fmtSgt((fresh.candle_time + tfMs(tf) / 1000) * 1000, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short', hour12: false })} SGT</span>
               </div>
               <div className="levels">
                 <div><label>Trigger price</label><b>{fmtPrice(fresh.trigger_price)}</b></div>

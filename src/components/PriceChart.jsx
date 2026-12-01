@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createChart, CrosshairMode, LineStyle } from 'lightweight-charts';
 import { vwap } from '../lib/indicators.js';
+import { chartTime, chartTick } from '../lib/format.js';
 
 const C = { bg: 'transparent', text: '#9a9aa6', grid: 'rgba(255,255,255,0.04)', up: '#2ec27e', down: '#ff3b5c', purple: '#ab9ff2', amber: '#f5b041', blue: '#5dade2', muted: 'rgba(171,159,242,0.35)' };
 
@@ -10,7 +11,8 @@ const baseOpts = (height) => ({
   grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
   crosshair: { mode: CrosshairMode.Normal },
   rightPriceScale: { borderVisible: false },
-  timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
+  timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, tickMarkFormatter: chartTick },
+  localization: { timeFormatter: chartTime }, // Singapore time
   autoSize: true,
 });
 

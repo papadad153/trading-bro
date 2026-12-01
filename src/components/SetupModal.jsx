@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { STAGES, calcPnl } from './Board.jsx';
 import { TIMEFRAMES } from '../lib/market.js';
-import { toLocalInput } from '../lib/format.js';
+import { toLocalInput, fromSgtInput } from '../lib/format.js';
 
 const num = (v) => (v === '' || v == null ? null : +v);
 
@@ -23,7 +23,7 @@ export default function SetupModal({ initial, data, onClose }) {
     const row = {
       symbol: f.symbol.toUpperCase().trim(), side: f.side, stage: f.stage, timeframe: f.timeframe,
       trigger_price: num(f.trigger_price), limit_price: num(f.limit_price), stop_loss: num(f.stop_loss), take_profit: num(f.take_profit),
-      quantity: num(f.quantity), hold_minutes: f.hold_hours === '' ? null : Math.round(+f.hold_hours * 60), leverage: +f.leverage || 1, due_at: f.due_at ? new Date(f.due_at).toISOString() : null,
+      quantity: num(f.quantity), hold_minutes: f.hold_hours === '' ? null : Math.round(+f.hold_hours * 60), leverage: +f.leverage || 1, due_at: fromSgtInput(f.due_at),
       exit_price: num(f.exit_price), notes: f.notes || null,
     };
     if (row.limit_price && row.stop_loss && ((row.side === 'long' && row.stop_loss >= row.limit_price) || (row.side === 'short' && row.stop_loss <= row.limit_price)))
@@ -48,7 +48,7 @@ export default function SetupModal({ initial, data, onClose }) {
           <label>Symbol<input value={f.symbol} onChange={set('symbol')} required /></label>
           <label>Timeframe<select value={f.timeframe} onChange={set('timeframe')}>{TIMEFRAMES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select></label>
           <label>Stage<select value={f.stage} onChange={set('stage')}>{STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
-          <label>Due date<input type="datetime-local" value={f.due_at} onChange={set('due_at')} /></label>
+          <label>Due date (SGT)<input type="datetime-local" value={f.due_at} onChange={set('due_at')} /></label>
           <label>Trigger price<input type="number" step="any" value={f.trigger_price} onChange={set('trigger_price')} /></label>
           <label>Limit price<input type="number" step="any" value={f.limit_price} onChange={set('limit_price')} /></label>
           <label>Stop loss<input type="number" step="any" value={f.stop_loss} onChange={set('stop_loss')} /></label>

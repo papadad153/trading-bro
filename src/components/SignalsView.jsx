@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { fmtPrice, baseAsset } from '../lib/format.js';
+import { fmtPrice, baseAsset, fmtSgt } from '../lib/format.js';
 import { fmtDuration } from '../lib/signals.js';
 
 export default function SignalsView({ data, tickers, onOpen }) {
@@ -43,7 +43,7 @@ export default function SignalsView({ data, tickers, onOpen }) {
               </div>
               <div className="conf-bar"><div style={{ width: `${s.confidence}%` }} /></div>
               <div className="row between small muted">
-                <span>R:R 1:{(Math.abs(s.take_profit - s.limit_price) / Math.abs(s.limit_price - s.stop_loss)).toFixed(1)} · {s.confidence}% · {new Date(s.candle_time).toLocaleString('en-SG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                <span>R:R 1:{(Math.abs(s.take_profit - s.limit_price) / Math.abs(s.limit_price - s.stop_loss)).toFixed(1)} · {s.confidence}% · {fmtSgt(s.candle_time)} SGT</span>
                 {s.hold_minutes ? <span>⏱ max {fmtDuration(s.hold_minutes * 60000)}</span> : px && <span>now {fmtPrice(px)}</span>}
               </div>
               <ul className="reasons small">{(s.reasons || []).slice(0, 3).map((r) => <li key={r}>{r}</li>)}</ul>

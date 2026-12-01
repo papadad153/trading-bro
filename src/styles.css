@@ -148,3 +148,7 @@ label { font-size: 12px; color: var(--muted); display: flex; flex-direction: col
 .plan { background: var(--card2); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.8; margin-bottom: 12px; }
 .levels .span2 { grid-column: span 2; }
 .hold { background: rgba(171,159,242,.08); border: 1px solid rgba(171,159,242,.25); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.7; margin-bottom: 12px; }
+.clock { font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; background: var(--card2); padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
+.clock span { color: var(--purple); font-weight: 800; margin-left: 2px; }
+@media (max-width: 1000px) { .topbar { justify-content: space-between; } }
+.signal-action { flex-wrap: wrap; } .signal-action .badge { white-space: nowrap; }
