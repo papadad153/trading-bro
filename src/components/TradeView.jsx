@@ -1,0 +1,151 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import PriceChart from './PriceChart.jsx';
+import MarketsList from './MarketsList.jsx';
+import { useCandles } from '../hooks/useMarket.js';
+import { TIMEFRAMES, tfMs } from '../lib/market.js';
+import { computeIndicators, scanSignals, evaluateBar, positionSize, MIN_CONFIDENCE } from '../lib/signals.js';
+import { fmtPrice, fmtPct, fmtUsd, baseAsset } from '../lib/format.js';
+import { notify } from '../lib/notify.js';
+
+const INDICATORS = [
+  ['ema', 'EMA 9/21'], ['ema200', 'EMA 200'], ['bb', 'Bollinger'], ['vwap', 'VWAP'],
+  ['volume', 'Volume'], ['rsi', 'RSI'], ['macd', 'MACD'], ['signals', 'Signals'],
+];
+
+export default function TradeView({ data, tickers, symbol, setSymbol, tf, setTf, onNewSetup }) {
+  const { candles, closedTick, loading, error, live, provider } = useCandles(symbol, tf);
+  const [toggles, setToggles] = useState({ ema: true, ema200: true, bb: false, vwap: false, volume: true, rsi: true, macd: false, signals: true });
+  const strategy = data.strategy;
+
+  const ind = useMemo(() => (candles.length ? computeIndicators(candles, strategy) : null), [candles, strategy]);
+  const closed = useMemo(() => candles.slice(0, -1), [candles.length, candles[0]?.time, closedTick]); // eslint-disable-line
+  const scan = useMemo(() => (closed.length > 50 ? scanSignals(closed, strategy) : { signals: [], ind: null }), [closed, strategy]);
+
+  const latest = scan.signals[scan.signals.length - 1];
+  const fresh = latest && latest.index >= closed.length - 3 ? latest : null;
+  const scores = useMemo(() => {
+    if (!scan.ind || closed.length < 3) return null;
+    const i = closed.length - 1;
+    const sig = evaluateBar(closed, scan.ind, i, strategy, 0);
+    return sig;
+  }, [scan, closed, strategy]);
+
+  // Persist + alert on fresh signals
+  const [saved, setSaved] = useState(null);
+  const lastKey = useRef('');
+  useEffect(() => {
+    setSaved(null);
+    if (!fresh) return;
+    const key = `${symbol}-${tf}-${fresh.side}-${fresh.candle_time}`;
+    if (key === lastKey.current) return;
+    lastKey.current = key;
+    const row = {
+      symbol, timeframe: tf, side: fresh.side, limit_price: fresh.limit_price, stop_loss: fresh.stop_loss,
+      take_profit: fresh.take_profit, confidence: fresh.confidence, reasons: fresh.reasons,
+      candle_time: new Date(fresh.candle_time * 1000).toISOString(),
+      expires_at: new Date((fresh.candle_time * 1000) + tfMs(tf) * 4).toISOString(),
+    };
+    const existing = data.signals.find((s) => s.symbol === symbol && s.timeframe === tf && s.side === fresh.side && new Date(s.candle_time).getTime() === fresh.candle_time * 1000);
+    if (existing) { setSaved(existing); return; }
+    data.saveSignal(row).then((r) => {
+      setSaved(r);
+      if (fresh.index === closed.length - 1) {
+        notify(`${fresh.side === 'long' ? 'BUY' : 'SELL'} ${baseAsset(symbol)} · ${tf}`, `${fresh.side === 'long' ? 'Buy' : 'Sell'} limit @ ${fmtPrice(fresh.limit_price)} · SL ${fmtPrice(fresh.stop_loss)} · TP ${fmtPrice(fresh.take_profit)}`);
+      }
+    }).catch(() => {});
+  }, [fresh?.candle_time, fresh?.side, symbol, tf]); // eslint-disable-line
+
+  const last = candles[candles.length - 1];
+  const tk = tickers[symbol];
+  const price = last?.close ?? tk?.price;
+  const p = data.profile || { account_size: 1000, risk_per_trade_pct: 1, default_leverage: 5 };
+  const size = fresh ? positionSize({ accountSize: +p.account_size, riskPct: +p.risk_per_trade_pct, entry: fresh.limit_price, stop: fresh.stop_loss, leverage: p.default_leverage }) : null;
+  const status = saved?.status;
+
+  const addToBoard = async () => {
+    const setup = await data.createSetup({
+      signal_id: saved?.id ?? null, symbol, timeframe: tf, side: fresh.side, stage: 'limit_set',
+      limit_price: fresh.limit_price, stop_loss: fresh.stop_loss, take_profit: fresh.take_profit,
+      quantity: size ? +size.qty.toPrecision(6) : null, leverage: p.default_leverage,
+      due_at: new Date(Date.now() + tfMs(tf) * 6).toISOString(),
+      notes: fresh.reasons.join(' · '),
+    });
+    if (saved) await data.updateSignal(saved.id, { status: 'taken' });
+    return setup;
+  };
+
+  return (
+    <div className="trade-grid">
+      <section className="col-main">
+        <div className="card price-card">
+          <div className="price-head">
+            <div>
+              <div className="sym">{baseAsset(symbol)}<span className="perp">-PERP</span> <span className="muted small">{symbol}</span></div>
+              <div className="big-price">{fmtUsd(price)}</div>
+              <div className={tk?.changePct >= 0 ? 'up' : 'down'}>{fmtPct(tk?.changePct)} <span className="muted small">24h</span></div>
+            </div>
+            <div className="live-badge">
+              <span className={`dot ${live ? 'on' : ''}`} /> {live ? 'LIVE' : loading ? 'Loading' : 'Offline'}
+              {provider && <span className="muted small"> · {provider}</span>}
+            </div>
+          </div>
+          <div className="pills">
+            {TIMEFRAMES.map((t) => (
+              <button key={t.key} className={`pill ${tf === t.key ? 'active' : ''}`} onClick={() => setTf(t.key)}>{t.label}</button>
+            ))}
+          </div>
+          <div className="chips">
+            {INDICATORS.map(([k, label]) => (
+              <button key={k} className={`chip ${toggles[k] ? 'on' : ''}`} onClick={() => setToggles((t) => ({ ...t, [k]: !t[k] }))}>{label}</button>
+            ))}
+          </div>
+          {error && <div className="error">Market data unavailable: {error}</div>}
+          <PriceChart candles={candles} ind={ind} toggles={toggles} history={scan.signals} active={fresh} />
+        </div>
+      </section>
+
+      <aside className="col-side">
+        <div className={`card signal-card ${fresh ? fresh.side : 'neutral'}`}>
+          <div className="card-title">Signal · {baseAsset(symbol)} {TIMEFRAMES.find((t) => t.key === tf)?.label}</div>
+          {fresh ? (
+            <>
+              <div className="signal-action">
+                <span className={`badge ${fresh.side}`}>{fresh.side === 'long' ? 'BUY LIMIT' : 'SELL LIMIT'}</span>
+                <span className="conf">{fresh.confidence}% confidence</span>
+              </div>
+              <div className="levels">
+                <div><label>Entry (limit)</label><b>{fmtPrice(fresh.limit_price)}</b></div>
+                <div><label>Stop loss</label><b className="down">{fmtPrice(fresh.stop_loss)}</b></div>
+                <div><label>Take profit</label><b className="up">{fmtPrice(fresh.take_profit)}</b></div>
+                <div><label>R:R</label><b>1 : {(+strategy.reward_risk).toFixed(1)}</b></div>
+                <div><label>Size ({p.risk_per_trade_pct}% risk)</label><b>{size ? `${fmtPrice(size.qty)} ${baseAsset(symbol)}` : '—'}</b></div>
+                <div><label>Margin @ {p.default_leverage}x</label><b>{size ? fmtUsd(size.margin) : '—'}</b></div>
+              </div>
+              <ul className="reasons">{fresh.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+              <div className="row gap">
+                <button className="btn primary" disabled={status === 'taken'} onClick={addToBoard}>{status === 'taken' ? 'On board ✓' : 'Add to board'}</button>
+                <button className="btn ghost" disabled={!saved || status === 'dismissed'} onClick={() => data.updateSignal(saved.id, { status: 'dismissed' })}>Dismiss</button>
+              </div>
+              <p className="muted small">Place this as a limit order on your exchange. Signal valid ~4 candles.</p>
+            </>
+          ) : (
+            <>
+              <div className="signal-action"><span className="badge neutral">WAIT</span><span className="conf muted">No setup ≥ {MIN_CONFIDENCE}%</span></div>
+              {scores && (
+                <p className="muted small">Strongest bias now: <b className={scores.side === 'long' ? 'up' : 'down'}>{scores.side.toUpperCase()}</b> at {scores.confidence}%. A trigger fires when a closed candle scores ≥ {MIN_CONFIDENCE}%.</p>
+              )}
+              {latest && <p className="muted small">Last trigger: {latest.side === 'long' ? 'BUY' : 'SELL'} @ {fmtPrice(latest.limit_price)} ({closed.length - 1 - latest.index} candles ago)</p>}
+            </>
+          )}
+        </div>
+
+        <MarketsList data={data} tickers={tickers} symbol={symbol} setSymbol={setSymbol} />
+
+        <div className="action-bar">
+          <button className="btn big long" onClick={() => onNewSetup({ symbol, side: 'long', timeframe: tf, limit_price: price })}>Long</button>
+          <button className="btn big short" onClick={() => onNewSetup({ symbol, side: 'short', timeframe: tf, limit_price: price })}>Short</button>
+        </div>
+      </aside>
+    </div>
+  );
+}
