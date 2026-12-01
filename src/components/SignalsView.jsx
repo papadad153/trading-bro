@@ -39,11 +39,11 @@ export default function SignalsView({ data, tickers, onOpen }) {
                 {s.trigger_price && <span>Trigger <b>{fmtPrice(+s.trigger_price)}</b></span>}
                 <span>Limit <b>{fmtPrice(+s.limit_price)}</b></span>
                 <span>SL <b className="down">{fmtPrice(+s.stop_loss)}</b></span>
-                <span>TP <b className="up">{fmtPrice(+s.take_profit)}</b></span>
+                {s.take_profit != null ? <span>TP <b className="up">{fmtPrice(+s.take_profit)}</b></span> : <span>Exit <b className="up">trailing</b></span>}
               </div>
               <div className="conf-bar"><div style={{ width: `${s.confidence}%` }} /></div>
               <div className="row between small muted">
-                <span>R:R 1:{(Math.abs(s.take_profit - s.limit_price) / Math.abs(s.limit_price - s.stop_loss)).toFixed(1)} · {s.confidence}% · {fmtSgt(s.candle_time)} SGT</span>
+                <span>{s.take_profit != null ? `R:R 1:${(Math.abs(s.take_profit - s.limit_price) / Math.abs(s.limit_price - s.stop_loss)).toFixed(1)} · ` : s.setup_type ? `${s.setup_type} · ` : ''}score {s.confidence} · {fmtSgt(s.candle_time)} SGT</span>
                 {s.hold_minutes ? <span>⏱ max {fmtDuration(s.hold_minutes * 60000)}</span> : px && <span>now {fmtPrice(px)}</span>}
               </div>
               <ul className="reasons small">{(s.reasons || []).slice(0, 3).map((r) => <li key={r}>{r}</li>)}</ul>

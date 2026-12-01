@@ -88,11 +88,12 @@ export default function Backtest({ data }) {
           <div className="muted small">≈ {fmtDuration(bars * tfMs(tf))} of {TIMEFRAMES.find((t) => t.key === tf)?.label} data{HTF[tf] && engine !== 'classic' ? ` · trend filter on ${TIMEFRAMES.find((t) => t.key === HTF[tf])?.label}` : ''}</div>
         </div>
         <div><label>Strategy</label>
-          <div className="chips">{[['v2', 'v2 — filtered'], ['classic', 'Classic — original']].map(([k, l]) => <button key={k} className={`chip ${engine === k ? 'on' : ''}`} onClick={() => setEngine(k)}>{l}{(data.strategy?.engine || 'v2') === k ? ' · active' : ''}</button>)}</div>
+          <div className="chips">{[['v3', 'v3 — 4H trend rider'], ['v2', 'v2 — filtered'], ['classic', 'Classic — original']].map(([k, l]) => <button key={k} className={`chip ${engine === k ? 'on' : ''}`} onClick={() => setEngine(k)}>{l}{(data.strategy?.engine || 'v2') === k ? ' · active' : ''}</button>)}</div>
         </div>
         <div><label>Minimum score to trade</label>
           <div className="chips">{[60, 70, 75, 80].map((v) => <button key={v} className={`chip ${minScore === v ? 'on' : ''}`} onClick={() => setMinScore(v)}>{v}+{+(data.strategy?.min_score ?? 70) === v ? ' · active' : ''}</button>)}</div>
           <div className="muted small">Only signals scoring at least {minScore} are simulated — the same rule the live app uses.</div>
+          {engine === 'v3' && tf !== '4h' && <div className="error small">v3 was researched and tested on 4H. Other timeframes were break-even or worse in research.</div>}
         </div>
         <label className="check"><input type="checkbox" checked={weekend} onChange={(e) => setWeekend(e.target.checked)} /> Skip weekend signals</label>
         <button className="btn primary big" disabled={running || !symbols.length} onClick={run}>{running ? 'Running…' : 'Run backtest'}</button>
@@ -111,7 +112,7 @@ export default function Backtest({ data }) {
           {latestSaved.map((b) => (
             <div key={b.id} className="saved-row">
               <span className={`grade-chip g${b.grade}`}>{b.grade}</span>
-              <b>{baseAsset(b.symbol)}</b> <span className="tag">{b.timeframe}</span> <span className="tag">{b.params?.engine === 'classic' ? 'Classic' : 'v2'}</span> <span className="tag">{b.params?.min_score ?? 60}+</span>
+              <b>{baseAsset(b.symbol)}</b> <span className="tag">{b.timeframe}</span> <span className="tag">{b.params?.engine === 'classic' ? 'Classic' : b.params?.engine === 'v3' ? 'v3' : 'v2'}</span> <span className="tag">{b.params?.min_score ?? 60}+</span>
               <span className="muted small">{b.metrics?.n ?? 0} trades · {fmtR(b.metrics?.expectancy)} · PF {b.metrics?.profitFactor != null ? fmtPf(b.metrics.profitFactor) : '—'} · DD {b.metrics?.maxDDPct?.toFixed(1) ?? '—'}%</span>
               <span className="muted small grow right">{fmtSgt(b.created_at)} SGT</span>
               <button className="x" onClick={() => data.deleteBacktest(b.id)} title="Delete">×</button>
@@ -139,7 +140,7 @@ function Results({ r, riskPct }) {
       <div className="bt-top">
         <div className={`card grade-card g${g.grade}`}>
           <div className="grade-letter">{g.grade}{g.provisional ? <sup>*</sup> : ''}</div>
-          <div className="muted small">{r.engine === 'classic' ? 'Classic' : 'v2'} strategy grade · score {r.minScore}+ · {r.per.length} coin{r.per.length > 1 ? 's' : ''} · {TIMEFRAMES.find((t) => t.key === r.tf)?.label}</div>
+          <div className="muted small">{r.engine === 'classic' ? 'Classic' : r.engine === 'v3' ? 'v3' : 'v2'} strategy grade · score {r.minScore}+ · {r.per.length} coin{r.per.length > 1 ? 's' : ''} · {TIMEFRAMES.find((t) => t.key === r.tf)?.label}</div>
           {g.provisional && <div className="muted small">* Fewer than 30 trades — not statistically reliable yet.</div>}
           <div className="muted small">{fmtSgt(r.from * 1000)} → {fmtSgt(r.to * 1000)} SGT · {SOURCES.find((x) => x.key === r.source)?.label}</div>
         </div>

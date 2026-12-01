@@ -102,7 +102,7 @@ export function calcPnl(s, exit) {
 
 function SetupCard({ s, price, strategy, onDragStart, onClick, onNext }) {
   const due = fmtDue(s.due_at);
-  const rr = s.limit_price && s.stop_loss && s.take_profit ? Math.abs(s.take_profit - s.limit_price) / Math.abs(s.limit_price - s.stop_loss) : null;
+  const rr = s.limit_price && s.stop_loss && s.take_profit && !s.trail_from_r && s.trail_from_r !== 0 ? Math.abs(s.take_profit - s.limit_price) / Math.abs(s.limit_price - s.stop_loss) : null;
   const live = s.stage === 'in_position' && price && s.quantity ? closeOut(s, price, strategy) : null;
   return (
     <div className={`setup ${s.side}`} draggable onDragStart={onDragStart} onClick={onClick}>
@@ -114,8 +114,11 @@ function SetupCard({ s, price, strategy, onDragStart, onClick, onNext }) {
         {s.trigger_price && <span>Trig <b>{fmtPrice(+s.trigger_price)}</b></span>}
         <span>Limit <b>{fmtPrice(s.limit_price)}</b></span>
         <span>SL <b className="down">{fmtPrice(s.stop_loss)}</b></span>
-        {s.tp1 ? <span>TP1 <b className="up">{fmtPrice(+s.tp1)}</b>{s.tp1_hit ? ' ✓' : ''}</span> : <span>TP <b className="up">{fmtPrice(s.take_profit)}</b></span>}
+        {s.tp1 ? <span>TP1 <b className="up">{fmtPrice(+s.tp1)}</b>{s.tp1_hit ? ' ✓' : ''}</span>
+          : s.take_profit ? <span>TP <b className="up">{fmtPrice(s.take_profit)}</b></span>
+          : <span>Exit <b className="up">trail {s.trail_mult}× ATR</b></span>}
       </div>
+      {!s.tp1 && s.trail_from_r != null && s.stage === 'in_position' && +s.stop_loss !== +(s.initial_stop ?? s.stop_loss) && <div className="small up">Trailing stop at {fmtPrice(+s.stop_loss)}</div>}
       {s.tp1_hit && s.stage === 'in_position' && <div className="small up">TP1 taken · stop at {+s.stop_loss === +s.limit_price ? 'breakeven' : `${fmtPrice(+s.stop_loss)} (trailing)`}</div>}
       <div className="row between small">
         <span className="muted">{rr ? `R:R 1:${rr.toFixed(1)}` : ''}{price ? ` · now ${fmtPrice(price)}` : ''}</span>

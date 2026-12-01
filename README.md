@@ -23,6 +23,17 @@ Futures crypto signal app — live charts, indicators, and **buy/sell limit-orde
 - **Risk guardrails** — daily loss limit (R) and losing-streak pause, max open positions and total open risk (crypto treated as one correlated bucket), leverage capped so liquidation sits beyond the stop, news blackout windows, optional weekend filter, funding-rate crowding warning. Overrides are logged on the trade.
 - **Journal** — paper/live mode, R-multiple, best/worst excursion (MFE/MAE), fees; History "What's working" breakdown by coin, timeframe, side, SGT hour, weekday and score band.
 
+## Strategy v3 — 4H Trend Rider (research summary)
+Researched on real Binance history (10 coins: BTC ETH SOL BNB XRP ADA DOGE AVAX LINK DOT; 4H 2017–Nov 2026; 1H 2022–2026; 15m 2025–2026) with Bitunix fees (0.02% maker / 0.06% taker), 0.02% stop slippage and 0.01%/8h funding. Ideas were chosen on 2022–2024 data and checked once on 2025–26.
+
+| 4H, all 10 coins | Trades | Avg result | Profit factor |
+|---|---|---|---|
+| Classic | 3,538 | +0.07R (2025–26: +0.01R) | 1.11 |
+| v2 | 4,174 | +0.05R (2025–26: +0.01R) | 1.11 |
+| **v3** | 3,130 | **+0.17R (2025–26: +0.06R)** | **1.31** |
+
+On 15m and 1H every strategy tested was break-even or negative after fees. v3: ~35% win rate, positive in 7 of 9 full years (losing years: 2022 and 2026 so far), all 10 coins positive overall. Expect long losing streaks. Not a grade-S system.
+
 ## Database (Supabase)
 Schema in `supabase/migrations/0001_init.sql` (already applied to project `fddkiefcrduaqzjtubyn`):
 

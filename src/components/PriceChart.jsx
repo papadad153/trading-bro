@@ -110,8 +110,8 @@ export default function PriceChart({ candles, ind, toggles, history, active }) {
     const add = (price, color, title, style = LineStyle.Dashed) => lines.current.push(x.candles.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title }));
     add(active.limit_price, C.purple, active.side === 'long' ? 'BUY LIMIT' : 'SELL LIMIT', LineStyle.Solid);
     add(active.stop_loss, C.down, 'SL');
-    if (active.tp1) { add(active.tp1, C.up, 'TP1'); add(active.take_profit, 'rgba(46,194,126,0.5)', 'TARGET', LineStyle.Dotted); }
-    else add(active.take_profit, C.up, 'TP');
+    if (active.tp1) { add(active.tp1, C.up, 'TP1'); if (active.take_profit) add(active.take_profit, 'rgba(46,194,126,0.5)', 'TARGET', LineStyle.Dotted); }
+    else if (active.take_profit) add(active.take_profit, C.up, 'TP');
   }, [active]);
 
   return (

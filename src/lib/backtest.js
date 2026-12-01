@@ -32,7 +32,8 @@ export function simulateTrade(candles, sig, s, ltfMs, maxHoldBars = HOLD_DEFAULT
   }
   if (fill < 0) return null;
 
-  let stop = sig.stop_loss, tp1Hit = false, peak = entry, remaining = 1;
+  let stop = sig.stop_loss, tp1Hit = false, peak = entry, remaining = 1, trailed = false;
+  const maxBars = sig.max_bars ?? maxHoldBars;
   const tp1Frac = sig.tp1 ? s.tp1_pct / 100 : 0;
   let realized = 0, feesR = fee(s.maker_fee_pct) * entry / R; // entry maker fee, in R
   let mae = 0, mfe = 0, exitIdx = -1, exitReason = '', exitPrice = null;
@@ -49,7 +50,7 @@ export function simulateTrade(candles, sig, s, ltfMs, maxHoldBars = HOLD_DEFAULT
       const px = (dir === 1 ? Math.min(stop, c.open) : Math.max(stop, c.open)) * (1 - dir * slip);
       realized += remaining * ((px - entry) * dir) / R;
       feesR += remaining * fee(s.taker_fee_pct) * px / R;
-      exitIdx = k; exitPrice = px; exitReason = !tp1Hit ? 'stop' : stop === entry ? 'breakeven' : 'trail';
+      exitIdx = k; exitPrice = px; exitReason = tp1Hit ? (stop === entry ? 'breakeven' : 'trail') : trailed ? 'trail' : 'stop';
       remaining = 0; break;
     }
     // Fixed target, full exit (classic strategy — no TP1)
@@ -66,13 +67,16 @@ export function simulateTrade(candles, sig, s, ltfMs, maxHoldBars = HOLD_DEFAULT
       if (remaining <= 1e-9) { exitIdx = k; exitPrice = sig.tp1; exitReason = 'tp1'; break; }
     }
     // update trailing stop from this candle's extreme — applies from the NEXT candle (no lookahead)
+    peak = dir === 1 ? Math.max(peak, c.high) : Math.min(peak, c.low);
     if (tp1Hit) {
-      peak = dir === 1 ? Math.max(peak, c.high) : Math.min(peak, c.low);
       const trail = peak - dir * s.trail_atr_mult * atrE;
       if ((trail - stop) * dir > 0) stop = trail;
+    } else if (sig.trail_mult != null && ((peak - entry) * dir) / R >= (sig.trail_from_r ?? 0)) { // v3: trail from the start / after +1R
+      const trail = peak - dir * sig.trail_mult * atrE;
+      if ((trail - stop) * dir > 0) { stop = trail; trailed = true; }
     }
     // time stop
-    if (k - fill + 1 >= maxHoldBars) {
+    if (k - fill + 1 >= maxBars) {
       const px = c.close * (1 - dir * slip);
       realized += remaining * ((px - entry) * dir) / R;
       feesR += remaining * fee(s.taker_fee_pct) * px / R;
@@ -86,7 +90,7 @@ export function simulateTrade(candles, sig, s, ltfMs, maxHoldBars = HOLD_DEFAULT
   const fundingR = (Math.floor(hours / 8) * fee(s.funding_pct_8h) * entry) / R;
   const r = realized - feesR - fundingR;
   return {
-    side: sig.side, score: sig.confidence, signalTime: sig.candle_time, entryTime: candles[fill].time, exitTime: candles[exitIdx].time,
+    side: sig.side, setup: sig.setup_type, score: sig.confidence, signalTime: sig.candle_time, entryTime: candles[fill].time, exitTime: candles[exitIdx].time,
     entry, exit: exitPrice, stop: sig.stop_loss, tp1: sig.tp1, r, grossR: realized, costR: feesR + fundingR,
     mae, mfe, bars, exitReason, tp1Hit,
   };
@@ -105,7 +109,7 @@ export function runBacktest({ candles, htfCandles, ltfMs, htfMs, strategy, weeke
     if (i <= busyUntil) continue; // one position at a time per symbol
     const sig = evaluateBar(candles, ind, i, s, minScore);
     if (!sig) continue;
-    if (sig.side === lastSide && i - lastIdx < 5) continue;
+    if (s.engine !== 'v3' && sig.side === lastSide && i - lastIdx < 5) continue; // v3 allows immediate re-entry (as researched)
     if (weekendFilter) { const d = new Date(candles[i].time * 1000).getUTCDay(); if (d === 0 || d === 6) continue; }
     lastSide = sig.side; lastIdx = i;
     const t = simulateTrade(candles, sig, s, ltfMs, maxHoldBars);

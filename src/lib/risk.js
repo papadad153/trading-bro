@@ -124,7 +124,7 @@ export function manageStep(s, px, strategy, now = Date.now()) {
   // stop / trailing stop hit
   if (stop && (px - stop) * dir <= 0) {
     Object.assign(patch, { stage: 'closed', closed_at: new Date(now).toISOString(), ...closeOut(s, stop, strategy) });
-    events.push({ kind: 'close', reason: !s.tp1_hit ? 'stop' : stop === entry ? 'breakeven' : 'trail', price: stop });
+    events.push({ kind: 'close', reason: s.tp1_hit ? (stop === entry ? 'breakeven' : 'trail') : Math.abs(stop - init) > 1e-12 ? 'trail' : 'stop', price: stop });
     return { patch, events };
   }
   // TP1: take partial, stop → breakeven
@@ -139,10 +139,11 @@ export function manageStep(s, px, strategy, now = Date.now()) {
     events.push({ kind: 'close', reason: 'target', price: +s.take_profit });
     return { patch, events };
   }
-  // trail the runner after TP1
-  if (s.tp1_hit && s.atr_at_entry && s.trail_mult) {
-    const peak = dir === 1 ? Math.max(+s.peak_price || entry, px) : Math.min(+s.peak_price || entry, px);
-    if (peak !== +s.peak_price) patch.peak_price = peak;
+  // trail the runner after TP1 (v2) or from the start / after +1R (v3, no TP1)
+  const peak = dir === 1 ? Math.max(+s.peak_price || entry, px) : Math.min(+s.peak_price || entry, px);
+  const v3trail = !s.tp1 && s.trail_from_r != null && R > 0 && ((peak - entry) * dir) / R >= +s.trail_from_r;
+  if (R > 0 && Math.abs(peak - (+s.peak_price || entry)) >= 0.05 * R) patch.peak_price = peak;
+  if ((s.tp1_hit || v3trail) && s.atr_at_entry && s.trail_mult) {
     const trail = peak - dir * +s.trail_mult * +s.atr_at_entry;
     if ((trail - stop) * dir > 0 && Math.abs(trail - stop) >= 0.1 * R) {
       patch.stop_loss = trail;

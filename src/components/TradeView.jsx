@@ -61,7 +61,10 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
     if (closed.length < 250) return null;
     return holdStatsFromTrades(runBacktest({ candles: closed, htfCandles: htf, ltfMs, htfMs, strategy }).trades);
   }, [closed, htf, strategy, ltfMs, htfMs]);
-  const hold = useMemo(() => holdingPlan(ltfMs, bt?.metrics?.hold?.samples >= 5 ? bt.metrics.hold : recentHold), [bt, recentHold, ltfMs]);
+  const hold = useMemo(() => {
+    const h = holdingPlan(ltfMs, bt?.metrics?.hold?.samples >= 5 ? bt.metrics.hold : recentHold);
+    return strategy.engine === 'v3' ? { ...h, stopBars: 120, stopMs: 120 * ltfMs } : h; // v3 time stop = 120 candles (as researched)
+  }, [bt, recentHold, ltfMs, strategy.engine]);
 
   // Risk checks
   const p = data.profile || { account_size: 1000, risk_per_trade_pct: 1, default_leverage: 5 };
@@ -85,7 +88,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
     const row = {
       symbol, timeframe: tf, side: fresh.side, trigger_price: fresh.trigger_price, limit_price: fresh.limit_price, stop_loss: fresh.stop_loss,
       take_profit: fresh.take_profit, tp1: fresh.tp1, atr: fresh.atr, htf_trend: fresh.htf_trend, adx: fresh.adx != null ? +fresh.adx.toFixed(2) : null,
-      confidence: fresh.confidence, reasons: fresh.reasons, hold_minutes: Math.round(hold.stopMs / 60000),
+      confidence: fresh.confidence, reasons: fresh.reasons, hold_minutes: Math.round(hold.stopMs / 60000), setup_type: fresh.setup_type ?? null,
       candle_time: new Date(fresh.candle_time * 1000).toISOString(),
       expires_at: new Date((fresh.candle_time * 1000) + ltfMs * 4).toISOString(),
     };
@@ -116,7 +119,8 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
     await data.createSetup({
       signal_id: saved?.id ?? null, symbol, timeframe: tf, side: fresh.side, stage: 'limit_set',
       trigger_price: fresh.trigger_price, limit_price: fresh.limit_price, stop_loss: fresh.stop_loss, initial_stop: fresh.stop_loss,
-      tp1: fresh.tp1, tp1_pct: fresh.tp1 ? strategy.tp1_pct : 0, take_profit: fresh.take_profit, atr_at_entry: fresh.atr, trail_mult: strategy.trail_atr_mult,
+      tp1: fresh.tp1, tp1_pct: fresh.tp1 ? strategy.tp1_pct : 0, take_profit: fresh.take_profit, atr_at_entry: fresh.atr,
+      trail_mult: fresh.trail_mult ?? strategy.trail_atr_mult, trail_from_r: fresh.trail_from_r ?? null, setup_type: fresh.setup_type ?? null,
       quantity: size ? +size.qty.toPrecision(6) : null, leverage: lev, score: fresh.confidence, is_paper: p.paper_mode ?? true,
       hold_minutes: Math.round(hold.stopMs / 60000),
       due_at: new Date(Date.now() + ltfMs * 4).toISOString(),
@@ -181,9 +185,10 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
         )}
         <div className={`card signal-card ${fresh ? fresh.side : 'neutral'}`}>
           <div className="card-title row between">
-            <span>Signal · {baseAsset(symbol)} {tfLabel(tf)} <span className="tag">{strategy.engine === 'classic' ? 'Classic' : 'v2'}</span></span>
+            <span>Signal · {baseAsset(symbol)} {tfLabel(tf)} <span className="tag">{strategy.engine === 'classic' ? 'Classic' : strategy.engine === 'v3' ? 'v3' : 'v2'}</span></span>
             <span className={`mode-tag ${p.paper_mode ?? true ? 'paper' : 'live'}`}>{p.paper_mode ?? true ? 'PAPER' : 'LIVE'}</span>
           </div>
+          {strategy.engine === 'v3' && tf !== '4h' && <div className="blocked-box small">v3 is built for the <b>4H</b> chart. <button className="link" onClick={() => setTf('4h')}>Switch to 4H</button></div>}
           {fresh && !market.ok && !showAnyway ? (
             <>
               <div className="signal-action"><span className="badge neutral">NOT TRADABLE</span><span className="conf muted">{baseAsset(symbol)} {tfLabel(tf)}</span></div>
@@ -217,9 +222,13 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
                   <div className="span2"><label>Runner ({100 - strategy.tp1_pct}%)</label>
                     <span className="small">Stop → breakeven at TP1, then trail {strategy.trail_atr_mult}× ATR (≈{fmtPrice(+(strategy.trail_atr_mult * fresh.atr).toPrecision(4))}) behind the {fresh.side === 'long' ? 'high' : 'low'}. Reference target {fmtPrice(fresh.take_profit)} ({strategy.reward_risk}R).</span></div>
                   <div><label>Risk : Reward</label><b>1 : {strategy.tp1_r} → {strategy.reward_risk}+</b></div>
-                </> : <>
+                </> : fresh.take_profit ? <>
                   <div><label>Take profit (100%)</label><b className="up">{fmtPrice(fresh.take_profit)}</b><span className="muted small"> +{pctOf(fresh.take_profit)}%</span></div>
                   <div><label>Risk : Reward</label><b>1 : {strategy.reward_risk}</b></div>
+                </> : <>
+                  <div className="span2"><label>Exit — trailing stop, no fixed target</label>
+                    <span className="small">Trail {fresh.trail_mult}× ATR (≈{fmtPrice(+(fresh.trail_mult * fresh.atr).toPrecision(4))}) behind the {fresh.side === 'long' ? 'highest high' : 'lowest low'}{fresh.trail_from_r > 0 ? ` once the trade is +${fresh.trail_from_r}R` : ' from entry'}. Winners run; time stop {fresh.max_bars} candles.</span></div>
+                  <div><label>Setup</label><b>{fresh.setup_type === 'breakout' ? (fresh.side === 'long' ? 'Breakout retest' : 'Breakdown retest') : 'Trend pullback'}</b></div>
                 </>}
                 <div><label>Size ({p.risk_per_trade_pct}% risk)</label><b>{size ? `${fmtPrice(size.qty)} ${baseAsset(symbol)}` : '—'}</b></div>
                 <div><label>Leverage</label><b>{lev}x</b>{lev < +p.default_leverage && <span className="muted small"> (capped from {p.default_leverage}x)</span>}</div>
@@ -244,9 +253,12 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
                   <div><b>Stop loss</b> {fmtPrice(fresh.stop_loss)} — beyond the recent swing {fresh.side === 'long' ? 'low' : 'high'}</div>
                   <div><b>TP1</b> {fmtPrice(fresh.tp1)} — close {strategy.tp1_pct}%, move stop to {fmtPrice(fresh.limit_price)} (breakeven)</div>
                   <div><b>Runner</b> — trail the rest; the app alerts you when to move the stop and when it's hit</div>
-                </> : <>
+                </> : fresh.take_profit ? <>
                   <div><b>Take profit</b> — {fresh.side === 'long' ? 'sell' : 'buy back'} all at {fmtPrice(fresh.take_profit)}</div>
                   <div><b>Cut loss</b> — {fresh.side === 'long' ? 'sell' : 'buy back'} at {fmtPrice(fresh.stop_loss)}</div>
+                </> : <>
+                  <div><b>Stop loss</b> {fmtPrice(fresh.stop_loss)} — {fresh.setup_type === 'breakout' ? `${2} ATR beyond the entry` : 'below the recent swing low'}</div>
+                  <div><b>Exit</b> — move your stop up as the app alerts you (trailing {fresh.trail_mult}× ATR). Expect ~35% winners; the winners are much bigger than the losers.</div>
                 </>}
               </div>
               <HoldBox hold={hold} source={bt?.metrics?.hold?.samples >= 5 ? 'backtest' : 'recent'} />

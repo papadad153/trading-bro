@@ -23,7 +23,8 @@ export const DEFAULT_STRATEGY = {
   tp1_r: 1.0, tp1_pct: 50, trail_atr_mult: 2.5,
   maker_fee_pct: 0.02, taker_fee_pct: 0.05, slippage_pct: 0.02, funding_pct_8h: 0.01,
   min_score: 70, // only signals scoring at least this are traded (live + backtest)
-  engine: 'v2', // 'v2' | 'classic' (the original strategy: no filters, ATR stop, full exit at 2R)
+  engine: 'v2', // 'v2' | 'classic' (original: no filters, ATR stop, full exit at 2R) | 'v3' (4H trend rider)
+  v3_breakouts: true, v3_pullbacks: true, v3_shorts: true,
 };
 export const withDefaults = (s) => {
   const o = { ...DEFAULT_STRATEGY };
@@ -41,6 +42,7 @@ export function computeIndicators(candles, s = DEFAULT_STRATEGY) {
   s = withDefaults(s);
   const closes = candles.map((c) => c.close);
   return {
+    e20: ema(closes, 20), e50: ema(closes, 50),
     emaFast: ema(closes, s.ema_fast),
     emaSlow: ema(closes, s.ema_slow),
     emaTrend: ema(closes, s.ema_trend),
@@ -188,6 +190,7 @@ export function buildPlan(side, candles, ind, i, s) {
 export function evaluateBar(candles, ind, i, s = DEFAULT_STRATEGY, min = null, includeBlocked = false) {
   s = withDefaults(s);
   if (min == null) min = s.min_score;
+  if (s.engine === 'v3') return evaluateV3(candles, ind, i, s, min);
   const { long, short } = scoreBar(candles, ind, i, s);
   if (long.score === short.score) return null;
   const [side, o] = long.score > short.score ? ['long', long] : ['short', short];
@@ -198,6 +201,55 @@ export function evaluateBar(candles, ind, i, s = DEFAULT_STRATEGY, min = null, i
   return {
     ...plan, confidence: Math.round(o.score), reasons: [plan.entry_why, ...o.reasons], blocked: o.blocked,
     candle_time: candles[i].time, index: i, htf_trend: ind.htf?.[i] ?? null, adx: ind.adx[i],
+  };
+}
+
+/* =====================================================================
+ * v3 — "4H Trend Rider" (researched on 2017–2026 Binance data, 10 coins, Bitunix fees)
+ *  Higher-timeframe (1D) trend must agree. Two setups:
+ *   • Breakout-retest (long & short): close beyond the 20-candle high/low and EMA200 → limit at the broken level ±0.1 ATR,
+ *     stop 2 ATR, ATR trailing stop (3.5×) from entry.
+ *   • Trend pullback (long only): ADX ≥ 20, EMA50 > EMA200, previous candle dipped to EMA20, this candle closes above
+ *     the previous high → limit at the candle midpoint, stop below the 5-candle low (≥1 ATR), trail 3.5× ATR after +1R.
+ *  No fixed target — winners run until the trailing stop. Time stop 120 candles. One position per coin.
+ *  Score = 70 + volume (≥1.5× avg) +10 + ADX ≥ 30 +10 + close in the top/bottom 25% of the candle +10.
+ * ===================================================================== */
+export const V3 = { N: 20, stopAtr: 2, trail: 3.5, adx: 20, maxBars: 120 };
+
+function evaluateV3(c, I, i, s, min) {
+  const a = I.atr[i];
+  if (!a || i < 210 || I.emaTrend[i] == null || I.e50[i] == null) return null;
+  const x = c[i], pr = c[i - 1], ht = I.htf?.[i] ?? null;
+  let g = null;
+  // Trend pullback — long only
+  if (s.v3_pullbacks && I.adx[i] != null && I.adx[i] >= V3.adx && ht === 'up' && I.e50[i] > I.emaTrend[i] && x.close > I.emaTrend[i]
+      && pr.low <= I.e20[i - 1] && x.close > pr.high && x.close > I.e20[i]) {
+    const limit = (x.high + x.low) / 2, stop = Math.min(lowest(c, i, 5), limit - a) - 0.2 * a;
+    g = { side: 'long', setup: 'pullback', limit, stop, trailFromR: 1, why: `Pullback to EMA 20 in a strong uptrend (ADX ${I.adx[i].toFixed(0)}), now resuming` };
+  }
+  // Breakout → retest
+  if (!g && s.v3_breakouts && i > V3.N + 2) {
+    const hh = highest(c, i - 1, V3.N), ll = lowest(c, i - 1, V3.N);
+    if (x.close > hh && ht === 'up' && x.close > I.emaTrend[i]) {
+      const limit = hh + 0.1 * a; g = { side: 'long', setup: 'breakout', limit, stop: limit - V3.stopAtr * a, trailFromR: 0, why: `Breakout above the ${V3.N}-candle high — buy the retest` };
+    } else if (s.v3_shorts && x.close < ll && ht === 'down' && x.close < I.emaTrend[i]) {
+      const limit = ll - 0.1 * a; g = { side: 'short', setup: 'breakout', limit, stop: limit + V3.stopAtr * a, trailFromR: 0, why: `Breakdown below the ${V3.N}-candle low — sell the retest` };
+    }
+  }
+  if (!g) return null;
+  const dir = g.side === 'long' ? 1 : -1, rng = x.high - x.low || 1;
+  const pos = dir === 1 ? (x.close - x.low) / rng : (x.high - x.close) / rng;
+  let score = 70; const reasons = [g.why, `Daily trend ${ht}`, `Price ${dir === 1 ? 'above' : 'below'} EMA 200`];
+  if (I.volSma[i] && x.volume >= 1.5 * I.volSma[i]) { score += 10; reasons.push(`Volume ${(x.volume / I.volSma[i]).toFixed(1)}× average`); }
+  if (I.adx[i] >= 30) { score += 10; reasons.push(`Strong trend (ADX ${I.adx[i].toFixed(0)})`); }
+  if (pos >= 0.75) { score += 10; reasons.push(`Closed near the candle ${dir === 1 ? 'high' : 'low'}`); }
+  if (score < min) return null;
+  const R = Math.abs(g.limit - g.stop);
+  return {
+    side: g.side, setup_type: g.setup, trigger_price: g.limit + dir * 0.1 * a, limit_price: g.limit, stop_loss: g.stop,
+    tp1: null, take_profit: null, no_target: true, trail_mult: V3.trail, trail_from_r: g.trailFromR, max_bars: V3.maxBars,
+    risk_per_unit: R, atr: a, entry_why: g.why, close: x.close,
+    confidence: score, reasons, blocked: [], candle_time: x.time, index: i, htf_trend: ht, adx: I.adx[i],
   };
 }
 
@@ -212,7 +264,7 @@ export function scanSignals(candles, s = DEFAULT_STRATEGY, min = null, htf = nul
   for (let i = 2; i < candles.length; i++) {
     const sig = evaluateBar(candles, ind, i, s, min);
     if (!sig) continue;
-    if (sig.side === lastSide && i - lastIdx < 5) continue;
+    if (s.engine !== 'v3' && sig.side === lastSide && i - lastIdx < 5) continue;
     out.push(sig); lastSide = sig.side; lastIdx = i;
   }
   return { ind, signals: out };

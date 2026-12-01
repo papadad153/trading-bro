@@ -18,6 +18,9 @@ const STRAT_GROUPS = [
     ['atr_sl_mult', 'ATR stop × (if lookback 0)', 0.1], ['atr_period', 'ATR period', 1],
     ['tp1_r', 'TP1 at (R)', 0.1], ['tp1_pct', 'TP1 close %', 5], ['trail_atr_mult', 'Trail runner (ATR ×)', 0.1], ['reward_risk', 'Reference target (R)', 0.1],
   ]],
+  ['v3 setups (only used by v3)', [
+    ['v3_breakouts', 'Breakout-retest entries', 'bool'], ['v3_pullbacks', 'Trend-pullback entries (long)', 'bool'], ['v3_shorts', 'Allow short breakdowns', 'bool'],
+  ]],
   ['Costs (used in backtests & P&L)', [
     ['maker_fee_pct', 'Maker fee %', 0.005], ['taker_fee_pct', 'Taker fee %', 0.005], ['slippage_pct', 'Slippage on stops %', 0.005], ['funding_pct_8h', 'Funding % per 8h', 0.005],
   ]],
@@ -97,7 +100,8 @@ export default function Settings({ data, user, onSignOut }) {
         <div className="card-title">Strategy</div>
         <div className="engine-pick">
           {[['v2', 'v2 — filtered', 'Higher-timeframe trend, ADX and volume filters · swing stop · TP1 50% → breakeven → trailing runner'],
-            ['classic', 'Classic — original', 'Your first setup: no filters · stop 1.5× ATR · full take profit at 2R']].map(([k, t, d]) => (
+            ['classic', 'Classic — original', 'Your first setup: no filters · stop 1.5× ATR · full take profit at 2R'],
+            ['v3', 'v3 — 4H trend rider', 'Daily-trend breakouts (long & short) + trend pullbacks (long) · ATR trailing stop, no fixed target · built for 4H']].map(([k, t, d]) => (
             <button type="button" key={k} className={`engine-opt ${(s.engine || 'v2') === k ? 'on' : ''}`} onClick={() => setS({ ...s, engine: k })}>
               <b>{t}</b><span className="muted small">{d}</span>
             </button>
