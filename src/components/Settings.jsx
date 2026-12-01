@@ -48,7 +48,7 @@ export default function Settings({ data, user, onSignOut }) {
   };
   const saveStrategy = async (e) => {
     e.preventDefault();
-    const patch = {};
+    const patch = { engine: s.engine || 'v2' };
     STRAT_GROUPS.forEach(([, fields]) => fields.forEach(([k, , step]) => { patch[k] = step === 'bool' ? !!s[k] : +s[k]; }));
     await data.updateStrategy(patch);
     flash('Strategy saved — re-run the backtest to re-grade it');
@@ -87,6 +87,15 @@ export default function Settings({ data, user, onSignOut }) {
 
       <form className="card" onSubmit={saveStrategy}>
         <div className="card-title">Strategy</div>
+        <div className="engine-pick">
+          {[['v2', 'v2 — filtered', 'Higher-timeframe trend, ADX and volume filters · swing stop · TP1 50% → breakeven → trailing runner'],
+            ['classic', 'Classic — original', 'Your first setup: no filters · stop 1.5× ATR · full take profit at 2R']].map(([k, t, d]) => (
+            <button type="button" key={k} className={`engine-opt ${(s.engine || 'v2') === k ? 'on' : ''}`} onClick={() => setS({ ...s, engine: k })}>
+              <b>{t}</b><span className="muted small">{d}</span>
+            </button>
+          ))}
+        </div>
+        <p className="muted small">Switch any time and press Save. Risk guardrails, paper mode and the journal apply to both. Tip: backtest both on the Backtest page and keep the one with the better out-of-sample result.</p>
         {STRAT_GROUPS.map(([g, fields]) => (
           <div key={g}>
             <div className="sub-title">{g}</div>

@@ -22,10 +22,11 @@ export const DEFAULT_STRATEGY = {
   htf_filter: true, adx_min: 20, volume_filter: true, swing_lookback: 10,
   tp1_r: 1.0, tp1_pct: 50, trail_atr_mult: 2.5,
   maker_fee_pct: 0.02, taker_fee_pct: 0.05, slippage_pct: 0.02, funding_pct_8h: 0.01,
+  engine: 'v2', // 'v2' | 'classic' (the original strategy: no filters, ATR stop, full exit at 2R)
 };
 export const withDefaults = (s) => {
   const o = { ...DEFAULT_STRATEGY };
-  for (const k of Object.keys(DEFAULT_STRATEGY)) if (s && s[k] != null) o[k] = typeof DEFAULT_STRATEGY[k] === 'boolean' ? !!s[k] : +s[k];
+  for (const k of Object.keys(DEFAULT_STRATEGY)) if (s && s[k] != null) o[k] = typeof DEFAULT_STRATEGY[k] === 'boolean' ? !!s[k] : typeof DEFAULT_STRATEGY[k] === 'string' ? String(s[k]) : +s[k];
   return o;
 };
 
@@ -111,9 +112,14 @@ function scoreBar(candles, ind, i, s) {
   }
 
   // 5. Trend on this timeframe (EMA 200)
+  const classic = s.engine === 'classic';
   if (tr[i] != null) {
-    if (c.close > tr[i]) add(L, 15, `Price above EMA ${s.ema_trend}`);
-    else add(S, 15, `Price below EMA ${s.ema_trend}`);
+    if (c.close > tr[i]) add(L, classic ? 20 : 15, `Price above EMA ${s.ema_trend}`);
+    else add(S, classic ? 20 : 15, `Price below EMA ${s.ema_trend}`);
+  }
+  if (classic) { // original strategy: no HTF / ADX / volume filters
+    L.score = Math.max(0, Math.min(100, L.score)); S.score = Math.max(0, Math.min(100, S.score));
+    return { long: L, short: S };
   }
 
   // 6. Higher-timeframe alignment (independent of this timeframe's momentum)
@@ -147,6 +153,11 @@ export function buildPlan(side, candles, ind, i, s) {
   const c = candles[i], a = ind.atr[i];
   if (!a) return null;
   const dir = side === 'long' ? 1 : -1;
+  if (s.engine === 'classic') { // original: limit 0.25 ATR from close, stop 1.5 ATR, full exit at reward_risk
+    const limit = c.close - dir * a * s.limit_offset_atr, dist = a * s.atr_sl_mult;
+    return { side, trigger_price: limit + dir * a * 0.1, limit_price: limit, stop_loss: limit - dir * dist, tp1: null,
+      take_profit: limit + dir * dist * s.reward_risk, risk_per_unit: dist, atr: a, entry_why: `${s.limit_offset_atr} ATR pullback`, close: c.close };
+  }
   // Entry: pullback to EMA21 when it is a sensible distance away, else a small ATR offset
   const e21 = ind.emaSlow[i];
   const gap = e21 != null ? (c.close - e21) * dir : null; // positive = EMA is on the "dip" side

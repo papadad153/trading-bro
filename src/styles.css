@@ -234,3 +234,8 @@ label.inline { font-size: 11px; }
 }
 .stats-8 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 1000px) { .stats-8 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.engine-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.engine-opt { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px; background: var(--card2); border: 1px solid var(--line); }
+.engine-opt.on { border-color: var(--purple); background: rgba(171,159,242,.1); }
+.engine-opt.on b { color: var(--purple); }
+@media (max-width: 1000px) { .engine-pick { grid-template-columns: 1fr; } }

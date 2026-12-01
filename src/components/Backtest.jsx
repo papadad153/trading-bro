@@ -15,6 +15,8 @@ export default function Backtest({ data }) {
   const [tf, setTf] = useState(p.default_timeframe || '15m');
   const [bars, setBars] = useState(3000);
   const [weekend, setWeekend] = useState(!!p.weekend_filter);
+  const [engine, setEngine] = useState(data.strategy?.engine || 'v2');
+  useEffect(() => { setEngine(data.strategy?.engine || 'v2'); }, [data.strategy?.engine]);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState({});
   const [result, setResult] = useState(null);
@@ -25,7 +27,7 @@ export default function Backtest({ data }) {
 
   const run = async () => {
     setRunning(true); setErr(''); setResult(null); setProgress({});
-    const s = withDefaults(data.strategy);
+    const s = withDefaults({ ...data.strategy, engine });
     const ltfMs = tfMs(tf), htfKey = HTF[tf], htfMs = htfKey ? tfMs(htfKey) : null;
     const per = [];
     try {
@@ -33,7 +35,7 @@ export default function Backtest({ data }) {
         const upd = (msg) => setProgress((x) => ({ ...x, [sym]: msg }));
         upd('Loading history…');
         const candles = await fetchHistory(sym, tf, bars, (n, t) => upd(`Loading ${n}/${t} candles`));
-        const htfCandles = htfKey ? await fetchHistory(sym, htfKey, Math.ceil((bars * ltfMs) / htfMs) + 80) : null;
+        const htfCandles = htfKey && s.engine !== 'classic' ? await fetchHistory(sym, htfKey, Math.ceil((bars * ltfMs) / htfMs) + 80) : null;
         upd('Simulating…');
         await new Promise((r) => setTimeout(r, 0));
         const bt = runBacktest({ candles, htfCandles, ltfMs, htfMs, strategy: s, weekendFilter: weekend });
@@ -47,7 +49,7 @@ export default function Backtest({ data }) {
         upd(`Done · ${bt.trades.length} trades · grade ${g.grade}`);
         data.saveBacktest({
           symbol: sym, timeframe: tf, bars: candles.length, source: getProvider(),
-          params: { ...s, weekend_filter: weekend, risk_pct: riskPct, htf: htfKey },
+          params: { ...s, weekend_filter: weekend, risk_pct: riskPct, htf: s.engine === 'classic' ? null : htfKey },
           metrics: { ...stripCurve(m), hold: holdStatsFromTrades(bt.trades), from: bt.from, to: bt.to },
           oos_metrics: stripCurve(mOos), calibration: cal, grade: g.grade,
         }).catch(() => {});
@@ -57,7 +59,7 @@ export default function Backtest({ data }) {
       const m = metrics(all, riskPct, to - from);
       const { is, oos } = splitIsOos(all);
       const mOos = metrics(oos, riskPct), mIs = metrics(is, riskPct);
-      setResult({ per, all, m, mIs, mOos, g: gradeStrategy(m, mOos), cal: calibrate(all), hold: holdStatsFromTrades(all), from, to, tf, source: getProvider() });
+      setResult({ per, all, m, mIs, mOos, g: gradeStrategy(m, mOos), cal: calibrate(all), hold: holdStatsFromTrades(all), from, to, tf, source: getProvider(), engine: s.engine });
     } catch (e) { setErr(`Could not load market data: ${e.message}`); }
     setRunning(false);
   };
@@ -80,7 +82,10 @@ export default function Backtest({ data }) {
         </div>
         <div><label>History</label>
           <div className="chips">{BAR_OPTIONS.map((b) => <button key={b} className={`chip ${bars === b ? 'on' : ''}`} onClick={() => setBars(b)}>{b.toLocaleString()} candles</button>)}</div>
-          <div className="muted small">≈ {fmtDuration(bars * tfMs(tf))} of {TIMEFRAMES.find((t) => t.key === tf)?.label} data{HTF[tf] ? ` · trend filter on ${TIMEFRAMES.find((t) => t.key === HTF[tf])?.label}` : ''}</div>
+          <div className="muted small">≈ {fmtDuration(bars * tfMs(tf))} of {TIMEFRAMES.find((t) => t.key === tf)?.label} data{HTF[tf] && engine !== 'classic' ? ` · trend filter on ${TIMEFRAMES.find((t) => t.key === HTF[tf])?.label}` : ''}</div>
+        </div>
+        <div><label>Strategy</label>
+          <div className="chips">{[['v2', 'v2 — filtered'], ['classic', 'Classic — original']].map(([k, l]) => <button key={k} className={`chip ${engine === k ? 'on' : ''}`} onClick={() => setEngine(k)}>{l}{(data.strategy?.engine || 'v2') === k ? ' · active' : ''}</button>)}</div>
         </div>
         <label className="check"><input type="checkbox" checked={weekend} onChange={(e) => setWeekend(e.target.checked)} /> Skip weekend signals</label>
         <button className="btn primary big" disabled={running || !symbols.length} onClick={run}>{running ? 'Running…' : 'Run backtest'}</button>
@@ -99,7 +104,7 @@ export default function Backtest({ data }) {
           {latestSaved.map((b) => (
             <div key={b.id} className="saved-row">
               <span className={`grade-chip g${b.grade}`}>{b.grade}</span>
-              <b>{baseAsset(b.symbol)}</b> <span className="tag">{b.timeframe}</span>
+              <b>{baseAsset(b.symbol)}</b> <span className="tag">{b.timeframe}</span> <span className="tag">{b.params?.engine === 'classic' ? 'Classic' : 'v2'}</span>
               <span className="muted small">{b.metrics?.n ?? 0} trades · {fmtR(b.metrics?.expectancy)} · PF {b.metrics?.profitFactor != null ? fmtPf(b.metrics.profitFactor) : '—'} · DD {b.metrics?.maxDDPct?.toFixed(1) ?? '—'}%</span>
               <span className="muted small grow right">{fmtSgt(b.created_at)} SGT</span>
               <button className="x" onClick={() => data.deleteBacktest(b.id)} title="Delete">×</button>
@@ -120,7 +125,7 @@ function Results({ r, riskPct }) {
       <div className="bt-top">
         <div className={`card grade-card g${g.grade}`}>
           <div className="grade-letter">{g.grade}{g.provisional ? <sup>*</sup> : ''}</div>
-          <div className="muted small">Strategy grade · {r.per.length} coin{r.per.length > 1 ? 's' : ''} · {TIMEFRAMES.find((t) => t.key === r.tf)?.label}</div>
+          <div className="muted small">{r.engine === 'classic' ? 'Classic' : 'v2'} strategy grade · {r.per.length} coin{r.per.length > 1 ? 's' : ''} · {TIMEFRAMES.find((t) => t.key === r.tf)?.label}</div>
           {g.provisional && <div className="muted small">* Fewer than 30 trades — not statistically reliable yet.</div>}
           <div className="muted small">{fmtSgt(r.from * 1000)} → {fmtSgt(r.to * 1000)} SGT · {SOURCES.find((x) => x.key === r.source)?.label}</div>
         </div>
@@ -204,7 +209,7 @@ function Results({ r, riskPct }) {
   );
 }
 
-const EXIT_LABEL = { stop: 'Stop loss', breakeven: 'Breakeven (after TP1)', trail: 'Trailing stop (after TP1)', tp1: 'TP1 (full)', time: 'Time stop' };
+const EXIT_LABEL = { target: 'Take profit (full)', stop: 'Stop loss', breakeven: 'Breakeven (after TP1)', trail: 'Trailing stop (after TP1)', tp1: 'TP1 (full)', time: 'Time stop' };
 
 function Equity({ curve }) {
   const el = useRef(null);

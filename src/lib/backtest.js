@@ -33,7 +33,7 @@ export function simulateTrade(candles, sig, s, ltfMs, maxHoldBars = HOLD_DEFAULT
   if (fill < 0) return null;
 
   let stop = sig.stop_loss, tp1Hit = false, peak = entry, remaining = 1;
-  const tp1Frac = s.tp1_pct / 100;
+  const tp1Frac = sig.tp1 ? s.tp1_pct / 100 : 0;
   let realized = 0, feesR = fee(s.maker_fee_pct) * entry / R; // entry maker fee, in R
   let mae = 0, mfe = 0, exitIdx = -1, exitReason = '', exitPrice = null;
   const atrE = sig.atr;
@@ -51,6 +51,12 @@ export function simulateTrade(candles, sig, s, ltfMs, maxHoldBars = HOLD_DEFAULT
       feesR += remaining * fee(s.taker_fee_pct) * px / R;
       exitIdx = k; exitPrice = px; exitReason = !tp1Hit ? 'stop' : stop === entry ? 'breakeven' : 'trail';
       remaining = 0; break;
+    }
+    // Fixed target, full exit (classic strategy — no TP1)
+    if (!sig.tp1 && sig.take_profit && (dir === 1 ? c.high >= sig.take_profit : c.low <= sig.take_profit)) {
+      realized += remaining * ((sig.take_profit - entry) * dir) / R;
+      feesR += remaining * fee(s.maker_fee_pct) * sig.take_profit / R;
+      exitIdx = k; exitPrice = sig.take_profit; exitReason = 'target'; remaining = 0; break;
     }
     // TP1 partial
     if (!tp1Hit && tp1Frac > 0 && (dir === 1 ? c.high >= sig.tp1 : c.low <= sig.tp1)) {

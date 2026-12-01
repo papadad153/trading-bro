@@ -71,3 +71,18 @@ test('ADX high in a trend, lower in chop; full backtest runs', () => {
   assert.ok(Array.isArray(r.trades));
   for (const t of r.trades) assert.ok(Number.isFinite(t.r));
 });
+
+import { computeIndicators, buildPlan } from '../src/lib/signals.js';
+test('classic engine: ATR stop, full exit at 2R target, no TP1', () => {
+  const c = Array.from({ length: 60 }, (_, i) => bar(i, 100 + i * 0.1, 101 + i * 0.1, 99 + i * 0.1, 100.05 + i * 0.1));
+  const ind = computeIndicators(c, { engine: 'classic' });
+  const p = buildPlan('long', c, ind, 59, { engine: 'classic' });
+  assert.equal(p.tp1, null);
+  assert.ok(Math.abs((p.limit_price - p.stop_loss) - 1.5 * p.atr) < 1e-9);
+  assert.ok(Math.abs((p.take_profit - p.limit_price) - 2 * 1.5 * p.atr) < 1e-9);
+  const s = withDefaults({ engine: 'classic', maker_fee_pct: 0, taker_fee_pct: 0, slippage_pct: 0, funding_pct_8h: 0 });
+  const sg = { side: 'long', index: 0, limit_price: 100, stop_loss: 98, tp1: null, take_profit: 104, risk_per_unit: 2, atr: 1, confidence: 70, candle_time: 0 };
+  const run = [bar(0, 101, 101, 100.5, 101), bar(1, 100.5, 100.6, 99.9, 100.3), bar(2, 101, 104.5, 100.8, 104)];
+  const t = simulateTrade(run, sg, s, 900e3);
+  assert.equal(t.exitReason, 'target'); assert.equal(+t.r.toFixed(6), 2);
+});
