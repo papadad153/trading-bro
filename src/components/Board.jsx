@@ -107,6 +107,7 @@ function SetupCard({ s, price, onDragStart, onClick, onNext }) {
         <span className="muted small">{s.timeframe}</span>
       </div>
       <div className="lv">
+        {s.trigger_price && <span>Trig <b>{fmtPrice(+s.trigger_price)}</b></span>}
         <span>Limit <b>{fmtPrice(s.limit_price)}</b></span>
         <span>SL <b className="down">{fmtPrice(s.stop_loss)}</b></span>
         <span>TP <b className="up">{fmtPrice(s.take_profit)}</b></span>

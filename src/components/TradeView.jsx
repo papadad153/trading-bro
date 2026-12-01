@@ -40,7 +40,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
     if (key === lastKey.current) return;
     lastKey.current = key;
     const row = {
-      symbol, timeframe: tf, side: fresh.side, limit_price: fresh.limit_price, stop_loss: fresh.stop_loss,
+      symbol, timeframe: tf, side: fresh.side, trigger_price: fresh.trigger_price, limit_price: fresh.limit_price, stop_loss: fresh.stop_loss,
       take_profit: fresh.take_profit, confidence: fresh.confidence, reasons: fresh.reasons,
       candle_time: new Date(fresh.candle_time * 1000).toISOString(),
       expires_at: new Date((fresh.candle_time * 1000) + tfMs(tf) * 4).toISOString(),
@@ -69,7 +69,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
   const addToBoard = async () => {
     const setup = await data.createSetup({
       signal_id: saved?.id ?? null, symbol, timeframe: tf, side: fresh.side, stage: 'limit_set',
-      limit_price: fresh.limit_price, stop_loss: fresh.stop_loss, take_profit: fresh.take_profit,
+      trigger_price: fresh.trigger_price, limit_price: fresh.limit_price, stop_loss: fresh.stop_loss, take_profit: fresh.take_profit,
       quantity: size ? +size.qty.toPrecision(6) : null, leverage: p.default_leverage,
       due_at: new Date(Date.now() + tfMs(tf) * 6).toISOString(),
       notes: fresh.reasons.join(' · '),
@@ -124,16 +124,17 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
                 <span className="conf">{fresh.confidence}% confidence</span>
               </div>
               <div className="levels">
-                <div><label>Entry (limit)</label><b>{fmtPrice(fresh.limit_price)}</b></div>
+                <div><label>Trigger price</label><b>{fmtPrice(fresh.trigger_price)}</b></div>
+                <div><label>Limit price ({fresh.side === 'long' ? 'buy' : 'sell'})</label><b>{fmtPrice(fresh.limit_price)}</b></div>
                 <div><label>Stop loss</label><b className="down">{fmtPrice(fresh.stop_loss)}</b></div>
                 <div><label>Take profit</label><b className="up">{fmtPrice(fresh.take_profit)}</b></div>
-                <div><label>R:R</label><b>1 : {(+strategy.reward_risk).toFixed(1)}</b></div>
+                <div className="span2"><label>Risk : Reward</label><b>1 : {(Math.abs(fresh.take_profit - fresh.limit_price) / Math.abs(fresh.limit_price - fresh.stop_loss)).toFixed(1)}</b> <span className="muted small">risk {(Math.abs(fresh.limit_price - fresh.stop_loss) / fresh.limit_price * 100).toFixed(2)}% · reward {(Math.abs(fresh.take_profit - fresh.limit_price) / fresh.limit_price * 100).toFixed(2)}%</span></div>
                 <div><label>Size ({p.risk_per_trade_pct}% risk)</label><b>{size ? `${fmtPrice(size.qty)} ${baseAsset(symbol)}` : '—'}</b></div>
                 <div><label>Margin @ {p.default_leverage}x</label><b>{size ? fmtUsd(size.margin) : '—'}</b></div>
               </div>
               {openOpp.length > 0 && <div className="exit-banner">⚠ You have an open {openOpp[0].side.toUpperCase()} on {baseAsset(symbol)} — this is an <b>exit</b> signal. Consider closing near {fmtPrice(fresh.close)}.</div>}
               <div className="plan">
-                <div><b>{fresh.side === 'long' ? 'Buy in' : 'Sell (short) in'}</b> at {fmtPrice(fresh.limit_price)}</div>
+                <div><b>{fresh.side === 'long' ? 'Long' : 'Short'}</b> — when price {fresh.side === 'long' ? 'drops' : 'rises'} to {fmtPrice(fresh.trigger_price)}, place {fresh.side === 'long' ? 'buy' : 'sell'} limit at {fmtPrice(fresh.limit_price)}</div>
                 <div><b>Take profit</b> — {fresh.side === 'long' ? 'sell' : 'buy back'} at {fmtPrice(fresh.take_profit)}</div>
                 <div><b>Cut loss</b> — {fresh.side === 'long' ? 'sell' : 'buy back'} at {fmtPrice(fresh.stop_loss)}</div>
               </div>

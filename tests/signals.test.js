@@ -53,3 +53,12 @@ test('position size respects risk', () => {
   assert.equal(p.qty, 5);
   assert.equal(p.margin, 100);
 });
+
+test('trigger sits between price and limit', () => {
+  const closes = [...Array.from({length:250},(_, i)=>100+i*0.5), ...Array.from({length:15},(_, i)=>225-i*1.5), ...Array.from({length:25},(_, i)=>202+i*1.6)];
+  const c = closes.map((x,i)=>({time:i,open:i?closes[i-1]:x,high:Math.max(x,i?closes[i-1]:x)+0.5,low:Math.min(x,i?closes[i-1]:x)-0.5,close:x,volume:1}));
+  for (const s of scanSignals(c).signals) {
+    if (s.side === 'long') assert.ok(s.trigger_price > s.limit_price);
+    else assert.ok(s.trigger_price < s.limit_price);
+  }
+});

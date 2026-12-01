@@ -35,13 +35,14 @@ export default function SignalsView({ data, tickers, onOpen }) {
                 <span className={`status ${expired ? 'expired' : s.status}`}>{expired ? 'expired' : s.status}</span>
               </div>
               <div className="lv">
-                <span>Entry <b>{fmtPrice(+s.limit_price)}</b></span>
+                {s.trigger_price && <span>Trigger <b>{fmtPrice(+s.trigger_price)}</b></span>}
+                <span>Limit <b>{fmtPrice(+s.limit_price)}</b></span>
                 <span>SL <b className="down">{fmtPrice(+s.stop_loss)}</b></span>
                 <span>TP <b className="up">{fmtPrice(+s.take_profit)}</b></span>
               </div>
               <div className="conf-bar"><div style={{ width: `${s.confidence}%` }} /></div>
               <div className="row between small muted">
-                <span>{s.confidence}% · {new Date(s.candle_time).toLocaleString('en-SG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                <span>R:R 1:{(Math.abs(s.take_profit - s.limit_price) / Math.abs(s.limit_price - s.stop_loss)).toFixed(1)} · {s.confidence}% · {new Date(s.candle_time).toLocaleString('en-SG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
                 {px && <span>now {fmtPrice(px)}</span>}
               </div>
               <ul className="reasons small">{(s.reasons || []).slice(0, 3).map((r) => <li key={r}>{r}</li>)}</ul>

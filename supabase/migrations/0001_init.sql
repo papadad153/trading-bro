@@ -145,3 +145,7 @@ alter publication supabase_realtime add table public.signals;
 alter table public.profiles
   add column data_source text not null default 'cryptocom'
   check (data_source in ('cryptocom','binance','bybit'));
+
+-- 0003: trigger price for limit orders
+alter table public.signals add column trigger_price numeric(24,8);
+alter table public.trade_setups add column trigger_price numeric(24,8);

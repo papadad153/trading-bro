@@ -81,11 +81,13 @@ function buildSignal(side, candles, ind, i, s, score, reasons) {
   if (!a) return null;
   const off = a * s.limit_offset_atr;
   const limit = side === 'long' ? c.close - off : c.close + off; // buy the dip / sell the rip
+  // Trigger arms the limit order just before price reaches it (0.1 × ATR ahead of the limit).
+  const trigger = side === 'long' ? limit + a * 0.1 : limit - a * 0.1;
   const risk = a * s.atr_sl_mult;
   const stop = side === 'long' ? limit - risk : limit + risk;
   const tp = side === 'long' ? limit + risk * s.reward_risk : limit - risk * s.reward_risk;
   return {
-    side, limit_price: limit, stop_loss: stop, take_profit: tp,
+    side, trigger_price: trigger, limit_price: limit, stop_loss: stop, take_profit: tp,
     confidence: Math.round(score), reasons, candle_time: c.time, index: i, close: c.close,
   };
 }

@@ -10,7 +10,7 @@ export default function SetupModal({ initial, data, onClose }) {
   const [f, setF] = useState({
     symbol: initial.symbol || data.profile?.default_symbol || 'BTCUSDT',
     side: initial.side || 'long', stage: initial.stage || 'watching', timeframe: initial.timeframe || '15m',
-    limit_price: initial.limit_price ?? '', stop_loss: initial.stop_loss ?? '', take_profit: initial.take_profit ?? '',
+    trigger_price: initial.trigger_price ?? '', limit_price: initial.limit_price ?? '', stop_loss: initial.stop_loss ?? '', take_profit: initial.take_profit ?? '',
     quantity: initial.quantity ?? '', leverage: initial.leverage ?? data.profile?.default_leverage ?? 5,
     due_at: toLocalInput(initial.due_at || new Date(Date.now() + 864e5).toISOString()),
     exit_price: initial.exit_price ?? '', notes: initial.notes || '',
@@ -22,7 +22,7 @@ export default function SetupModal({ initial, data, onClose }) {
     e.preventDefault(); setErr('');
     const row = {
       symbol: f.symbol.toUpperCase().trim(), side: f.side, stage: f.stage, timeframe: f.timeframe,
-      limit_price: num(f.limit_price), stop_loss: num(f.stop_loss), take_profit: num(f.take_profit),
+      trigger_price: num(f.trigger_price), limit_price: num(f.limit_price), stop_loss: num(f.stop_loss), take_profit: num(f.take_profit),
       quantity: num(f.quantity), leverage: +f.leverage || 1, due_at: f.due_at ? new Date(f.due_at).toISOString() : null,
       exit_price: num(f.exit_price), notes: f.notes || null,
     };
@@ -49,6 +49,7 @@ export default function SetupModal({ initial, data, onClose }) {
           <label>Timeframe<select value={f.timeframe} onChange={set('timeframe')}>{TIMEFRAMES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select></label>
           <label>Stage<select value={f.stage} onChange={set('stage')}>{STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
           <label>Due date<input type="datetime-local" value={f.due_at} onChange={set('due_at')} /></label>
+          <label>Trigger price<input type="number" step="any" value={f.trigger_price} onChange={set('trigger_price')} /></label>
           <label>Limit price<input type="number" step="any" value={f.limit_price} onChange={set('limit_price')} /></label>
           <label>Stop loss<input type="number" step="any" value={f.stop_loss} onChange={set('stop_loss')} /></label>
           <label>Take profit<input type="number" step="any" value={f.take_profit} onChange={set('take_profit')} /></label>
