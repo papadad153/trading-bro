@@ -154,3 +154,20 @@ alter table public.trade_setups add column trigger_price numeric(24,8);
 alter table public.signals add column hold_minutes int;
 alter table public.trade_setups add column hold_minutes int;
 alter table public.trade_setups add column filled_at timestamptz;
+
+-- 0005: closed_at for trade history
+alter table public.trade_setups add column closed_at timestamptz;
+update public.trade_setups set closed_at = updated_at where stage = 'closed' and closed_at is null;
+create or replace function public.set_closed_at()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.stage = 'closed' and (old.stage is distinct from 'closed') and new.closed_at is null then
+    new.closed_at = now();
+  elsif new.stage <> 'closed' then
+    new.closed_at = null;
+  end if;
+  return new;
+end; $$;
+create trigger trade_setups_closed_at before insert or update on public.trade_setups
+for each row execute function public.set_closed_at();
+create index trade_setups_user_closed_idx on public.trade_setups(user_id, closed_at desc) where stage = 'closed';

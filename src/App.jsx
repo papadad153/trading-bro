@@ -10,9 +10,28 @@ import TradeView from './components/TradeView.jsx';
 import Board, { calcPnl } from './components/Board.jsx';
 import SignalsView from './components/SignalsView.jsx';
 import Settings from './components/Settings.jsx';
+import History from './components/History.jsx';
 import SetupModal from './components/SetupModal.jsx';
 
-const TABS = [['trade', 'Trade', '📈'], ['board', 'Board', '🗂️'], ['signals', 'Signals', '⚡'], ['settings', 'Settings', '⚙️']];
+const TABS = [['trade', 'Trade', '📈'], ['board', 'Board', '🗂️'], ['signals', 'Signals', '⚡'], ['history', 'History', '🕘'], ['settings', 'Settings', '⚙️']];
+// Each tab is its own page/URL: /, /board, /signals, /history, /settings
+const pathOf = (tab) => (tab === 'trade' ? '/' : `/${tab}`);
+const tabOf = (path) => TABS.find(([k]) => pathOf(k) === path.replace(/\/+$/, '') || (k === 'trade' && path === '/'))?.[0] || 'trade';
+
+function useRoute() {
+  const [tab, setTabState] = useState(() => tabOf(window.location.pathname));
+  useEffect(() => {
+    const onPop = () => setTabState(tabOf(window.location.pathname));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const setTab = (t) => {
+    if (pathOf(t) !== window.location.pathname) window.history.pushState({}, '', pathOf(t));
+    setTabState(t); window.scrollTo(0, 0);
+  };
+  useEffect(() => { document.title = `${TABS.find(([k]) => k === tab)[1]} · Trading Bro`; }, [tab]);
+  return [tab, setTab];
+}
 
 export default function App() {
   const [session, setSession] = useState(undefined);
@@ -32,7 +51,7 @@ function Main({ user }) {
   const data = useUserData(user);
   const source = data.profile?.data_source || 'cryptocom';
   const tickers = useTickers(source, 8000);
-  const [tab, setTab] = useState('trade');
+  const [tab, setTab] = useRoute();
   const [symbol, setSymbol] = useState('BTCUSDT');
   const [tf, setTf] = useState('15m');
   const [modal, setModal] = useState(null);
@@ -73,7 +92,7 @@ function Main({ user }) {
         if (hitTp || hitSl) {
           const exit = +(hitTp ? s.take_profit : s.stop_loss);
           const pnl = calcPnl(s, exit);
-          data.updateSetup(s.id, { stage: 'closed', exit_price: exit, pnl });
+          data.updateSetup(s.id, { stage: 'closed', exit_price: exit, pnl, closed_at: new Date().toISOString() });
           notify(`${hitTp ? 'Take profit' : 'Stop loss'} hit · ${name}`, `${L ? 'Sell' : 'Buy back'} @ ${fmtPrice(exit)}${pnl != null ? ` · P&L ${fmtUsd(pnl)}` : ''}`, hitTp ? 'win' : 'loss');
         }
       }
@@ -88,9 +107,9 @@ function Main({ user }) {
         <div className="brand">⚡ Trading Bro</div>
         <nav className="tabs">
           {TABS.map(([k, label]) => (
-            <button key={k} className={`tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>
+            <a key={k} href={pathOf(k)} className={`tab ${tab === k ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setTab(k); }}>
               {label}{k === 'board' && overdue > 0 && <span className="dotn">{overdue}</span>}
-            </button>
+            </a>
           ))}
         </nav>
         <SgtClock />
@@ -103,12 +122,13 @@ function Main({ user }) {
         {tab === 'trade' && <TradeView data={data} tickers={tickers} source={source} symbol={symbol} setSymbol={setSymbol} tf={tf} setTf={setTf} onNewSetup={(init) => setModal(init)} />}
         {tab === 'board' && <Board data={data} tickers={tickers} onEdit={(s) => setModal(s)} onNew={(s) => setModal(s)} />}
         {tab === 'signals' && <SignalsView data={data} tickers={tickers} onOpen={(s) => { setSymbol(s.symbol); setTf(s.timeframe); setTab('trade'); }} />}
+        {tab === 'history' && <History data={data} />}
         {tab === 'settings' && <Settings data={data} user={user} onSignOut={() => supabase.auth.signOut()} />}
       </main>
 
       <nav className="bottom-nav">
         {TABS.map(([k, label, icon]) => (
-          <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}><span>{icon}</span>{label}</button>
+          <a key={k} href={pathOf(k)} className={tab === k ? 'active' : ''} onClick={(e) => { e.preventDefault(); setTab(k); }}><span>{icon}</span>{label}</a>
         ))}
       </nav>
 

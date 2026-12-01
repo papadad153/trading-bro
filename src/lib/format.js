@@ -5,6 +5,8 @@ export function fmtPrice(n) {
   return n.toLocaleString('en-US', { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d });
 }
 export const fmtUsd = (n) => (n == null || isNaN(n) ? '—' : `${n < 0 ? '-' : ''}$${fmtPrice(Math.abs(n))}`);
+/** Money (P&L): always 2 decimals with thousands separators. */
+export const fmtMoney = (n) => (n == null || isNaN(n) ? '—' : `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 export const fmtPct = (n) => (n == null || isNaN(n) ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`);
 export function fmtCompact(n) {
   if (n == null) return '—';

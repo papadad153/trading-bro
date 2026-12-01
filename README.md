@@ -9,6 +9,7 @@ Futures crypto signal app — live charts, indicators, and **buy/sell limit-orde
 - **Buy / Sell triggers** — on each closed candle the engine scores EMA cross, trend (EMA 200), RSI, MACD and Bollinger. A score ≥ 60% fires a **BUY LIMIT** or **SELL LIMIT** with entry, stop loss (ATR-based), take profit (reward:risk), and position size from your risk %. Saved to Supabase, with in-app toast, sound and browser notification.
 - **Exit alerts** — every trigger states where to buy in, take profit and cut loss. If you hold a position and an opposite trigger fires, you get an **EXIT NOW** alert.
 - **Trade Board** — kanban columns by stage (Watching → Limit Set → In Position → Closed), each card with a due date (overdue / due-soon highlighting), drag & drop, filters (side, due, search, sort). Auto-moves cards when the limit fills and when SL/TP is hit, and records P&L.
+- **History** (`/history`) — closed trades with profit/loss, entry/exit, % move and ROE, opened/closed date & time in SGT, and time held. Filter by range (today, 7 days, 30 days, 1 year, all), group P&L by day / week / month / year (click a period to drill in), plus symbol, side, profit/loss and sort. Summary: net P&L, win rate, average profit/loss, profit factor, best/worst.
 - **Signals history** — filter by symbol, side, status, min confidence.
 - **Settings** — account size, risk %, leverage, and every strategy parameter.
 

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { fmtPrice, fmtDue, fmtUsd, baseAsset } from '../lib/format.js';
+import { fmtPrice, fmtDue, fmtMoney as fmtUsd, baseAsset } from '../lib/format.js';
 import { fmtDuration } from '../lib/signals.js';
 
 export const STAGES = [
@@ -35,7 +35,7 @@ export default function Board({ data, tickers, onEdit, onNew }) {
   const move = (id, stage) => {
     const s = data.setups.find((x) => x.id === id);
     if (!s || s.stage === stage) return;
-    const patch = { stage };
+    const patch = { stage, ...(stage === 'closed' ? { closed_at: new Date().toISOString() } : {}) };
     if (stage === 'closed' && s.exit_price == null) {
       const px = tickers[s.symbol]?.price;
       if (px) { patch.exit_price = px; patch.pnl = calcPnl(s, px); }
