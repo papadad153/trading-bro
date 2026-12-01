@@ -1,4 +1,4 @@
-import { withDefaults, computeIndicators, evaluateBar, alignHtfTrend, MIN_CONFIDENCE, HOLD_DEFAULT } from './signals.js';
+import { withDefaults, computeIndicators, evaluateBar, alignHtfTrend, HOLD_DEFAULT } from './signals.js';
 
 /* =====================================================================
  * Backtester — simulates exactly what the live app tells you to do:
@@ -93,8 +93,9 @@ export function simulateTrade(candles, sig, s, ltfMs, maxHoldBars = HOLD_DEFAULT
 }
 
 /** Run the full strategy over history. weekendFilter skips signals on Sat/Sun (UTC). */
-export function runBacktest({ candles, htfCandles, ltfMs, htfMs, strategy, weekendFilter = false, minScore = MIN_CONFIDENCE, maxHoldBars }) {
+export function runBacktest({ candles, htfCandles, ltfMs, htfMs, strategy, weekendFilter = false, minScore = null, maxHoldBars }) {
   const s = withDefaults(strategy);
+  if (minScore == null) minScore = s.min_score;
   const ind = computeIndicators(candles, s);
   ind.htf = htfCandles?.length ? alignHtfTrend(candles, ltfMs, htfCandles, htfMs) : null;
   const warmup = Math.max(s.ema_trend, 60);
@@ -152,8 +153,9 @@ export function metrics(trades, riskPct = 1, spanSec = null) {
 }
 
 /** Score-band calibration: what each confidence band actually delivered. */
-export function calibrate(trades) {
-  const bands = [[60, 69], [70, 79], [80, 89], [90, 100]];
+export function calibrate(trades, minScore = 70) {
+  const bands = [];
+  for (let lo = Math.floor(minScore / 10) * 10; lo < 100; lo += 10) bands.push([Math.max(lo, minScore), lo === 90 ? 100 : lo + 9]);
   return bands.map(([lo, hi]) => {
     const t = trades.filter((x) => x.score >= lo && x.score <= hi);
     const w = t.filter((x) => x.r > 0).length;

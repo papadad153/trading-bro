@@ -22,6 +22,7 @@ export const DEFAULT_STRATEGY = {
   htf_filter: true, adx_min: 20, volume_filter: true, swing_lookback: 10,
   tp1_r: 1.0, tp1_pct: 50, trail_atr_mult: 2.5,
   maker_fee_pct: 0.02, taker_fee_pct: 0.05, slippage_pct: 0.02, funding_pct_8h: 0.01,
+  min_score: 70, // only signals scoring at least this are traded (live + backtest)
   engine: 'v2', // 'v2' | 'classic' (the original strategy: no filters, ATR stop, full exit at 2R)
 };
 export const withDefaults = (s) => {
@@ -30,7 +31,8 @@ export const withDefaults = (s) => {
   return o;
 };
 
-export const MIN_CONFIDENCE = 60;
+/** Fallback minimum score; the live value is strategy.min_score (default 70). */
+export const MIN_CONFIDENCE = 70;
 
 /** Higher timeframe used for trend alignment. */
 export const HTF = { '1m': '15m', '5m': '1h', '15m': '4h', '1h': '4h', '4h': '1d', '1d': null };
@@ -183,8 +185,9 @@ export function buildPlan(side, candles, ind, i, s) {
 /**
  * Evaluate one closed candle. Returns a signal (possibly with `blocked` reasons when includeBlocked) or null.
  */
-export function evaluateBar(candles, ind, i, s = DEFAULT_STRATEGY, min = MIN_CONFIDENCE, includeBlocked = false) {
+export function evaluateBar(candles, ind, i, s = DEFAULT_STRATEGY, min = null, includeBlocked = false) {
   s = withDefaults(s);
+  if (min == null) min = s.min_score;
   const { long, short } = scoreBar(candles, ind, i, s);
   if (long.score === short.score) return null;
   const [side, o] = long.score > short.score ? ['long', long] : ['short', short];
@@ -199,8 +202,9 @@ export function evaluateBar(candles, ind, i, s = DEFAULT_STRATEGY, min = MIN_CON
 }
 
 /** Scan history for tradable (non-blocked) signals; de-duplicates same-side repeats within 5 candles. */
-export function scanSignals(candles, s = DEFAULT_STRATEGY, min = MIN_CONFIDENCE, htf = null) {
+export function scanSignals(candles, s = DEFAULT_STRATEGY, min = null, htf = null) {
   s = withDefaults(s);
+  if (min == null) min = s.min_score;
   const ind = computeIndicators(candles, s);
   if (htf) ind.htf = htf;
   const out = [];

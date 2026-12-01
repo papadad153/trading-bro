@@ -5,7 +5,7 @@ import { useCandles } from '../hooks/useMarket.js';
 import { TIMEFRAMES, SOURCES, tfMs, fetchCandles, fetchFunding } from '../lib/market.js';
 import {
   computeIndicators, scanSignals, evaluateBar, positionSize, holdingPlan, holdStatsFromTrades, fmtDuration,
-  alignHtfTrend, withDefaults, HTF, MIN_CONFIDENCE,
+  alignHtfTrend, withDefaults, HTF,
 } from '../lib/signals.js';
 import { runBacktest } from '../lib/backtest.js';
 import { dailyGuard, exposure, liquidation, blackout, fundingWarning } from '../lib/risk.js';
@@ -40,17 +40,17 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
   const ind = useMemo(() => (candles.length ? computeIndicators(candles, strategy) : null), [candles, strategy]);
   const closed = useMemo(() => candles.slice(0, -1), [candles.length, candles[0]?.time, closedTick]); // eslint-disable-line
   const htfAligned = useMemo(() => (htf ? alignHtfTrend(closed, ltfMs, htf, htfMs) : null), [closed, htf, ltfMs, htfMs]);
-  const scan = useMemo(() => (closed.length > 50 ? scanSignals(closed, strategy, MIN_CONFIDENCE, htfAligned) : { signals: [], ind: null }), [closed, strategy, htfAligned]);
+  const scan = useMemo(() => (closed.length > 50 ? scanSignals(closed, strategy, strategy.min_score, htfAligned) : { signals: [], ind: null }), [closed, strategy, htfAligned]);
 
   const latest = scan.signals[scan.signals.length - 1];
   const fresh = latest && latest.index >= closed.length - 3 ? latest : null;
   const lastIdx = closed.length - 1;
   const now = useMemo(() => (scan.ind && lastIdx > 2 ? evaluateBar(closed, scan.ind, lastIdx, strategy, 0, true) : null), [scan, closed, strategy, lastIdx]);
-  const blockedNow = !fresh && now && now.confidence >= MIN_CONFIDENCE && now.blocked.length ? now : null;
+  const blockedNow = !fresh && now && now.confidence >= strategy.min_score && now.blocked.length ? now : null;
   const htfNow = htfAligned?.[lastIdx];
 
   // Latest backtest for this coin/timeframe → calibration, grade, holding time
-  const bt = useMemo(() => data.backtests.find((b) => b.symbol === symbol && b.timeframe === tf && (b.params?.engine || 'v2') === strategy.engine), [data.backtests, symbol, tf, strategy.engine]);
+  const bt = useMemo(() => data.backtests.find((b) => b.symbol === symbol && b.timeframe === tf && (b.params?.engine || 'v2') === strategy.engine && (b.params?.min_score ?? 60) === strategy.min_score), [data.backtests, symbol, tf, strategy.engine, strategy.min_score]);
   const band = fresh && bt?.calibration?.find((b) => fresh.confidence >= b.lo && fresh.confidence <= b.hi);
   const recentHold = useMemo(() => {
     if (closed.length < 250) return null;
@@ -245,7 +245,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
             </>
           ) : (
             <>
-              <div className="signal-action"><span className="badge neutral">WAIT</span><span className="conf muted">No tradable setup</span></div>
+              <div className="signal-action"><span className="badge neutral">WAIT</span><span className="conf muted">No setup scoring {strategy.min_score}+</span></div>
               {blockedNow ? (
                 <div className="blocked-box">
                   <b>{blockedNow.side === 'long' ? 'Long' : 'Short'} setup (score {blockedNow.confidence}) filtered out:</b>
@@ -253,7 +253,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
                   <div className="muted small">Filters skip low-quality trades. Change them in Settings → Strategy.</div>
                 </div>
               ) : now && (
-                <p className="muted small">Strongest bias now: <b className={now.side === 'long' ? 'up' : 'down'}>{now.side.toUpperCase()}</b> at score {now.confidence}. A trigger fires when a closed candle scores ≥ {MIN_CONFIDENCE} and passes the filters.</p>
+                <p className="muted small">Strongest bias now: <b className={now.side === 'long' ? 'up' : 'down'}>{now.side.toUpperCase()}</b> at score {now.confidence}. A trigger fires when a closed candle scores ≥ {strategy.min_score} and passes the filters.</p>
               )}
               <HoldBox hold={hold} source={bt?.metrics?.hold?.samples >= 5 ? 'backtest' : 'recent'} />
               {latest && <p className="muted small">Last trigger: {latest.side === 'long' ? 'BUY' : 'SELL'} @ {fmtPrice(latest.limit_price)} ({closed.length - 1 - latest.index} candles ago)</p>}

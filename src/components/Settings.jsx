@@ -6,6 +6,7 @@ import { fromSgtInput, fmtSgt } from '../lib/format.js';
 // [key, label, step, help]
 const STRAT_GROUPS = [
   ['Signal', [
+    ['min_score', 'Minimum score to trade (50–100)', 5],
     ['ema_fast', 'EMA fast', 1], ['ema_slow', 'EMA slow (pullback level)', 1], ['ema_trend', 'EMA trend', 1],
     ['rsi_period', 'RSI period', 1], ['rsi_overbought', 'RSI overbought', 1], ['rsi_oversold', 'RSI oversold', 1],
   ]],

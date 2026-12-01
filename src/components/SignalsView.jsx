@@ -6,7 +6,7 @@ export default function SignalsView({ data, tickers, onOpen }) {
   const [side, setSide] = useState('all');
   const [status, setStatus] = useState('all');
   const [sym, setSym] = useState('all');
-  const [minConf, setMinConf] = useState(60);
+  const [minConf, setMinConf] = useState(+(data.strategy?.min_score ?? 70));
   const symbols = [...new Set(data.signals.map((s) => s.symbol))];
 
   const rows = useMemo(() => data.signals.filter((s) =>

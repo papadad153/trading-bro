@@ -16,6 +16,8 @@ export default function Backtest({ data }) {
   const [bars, setBars] = useState(3000);
   const [weekend, setWeekend] = useState(!!p.weekend_filter);
   const [engine, setEngine] = useState(data.strategy?.engine || 'v2');
+  const [minScore, setMinScore] = useState(+(data.strategy?.min_score ?? 70));
+  useEffect(() => { setMinScore(+(data.strategy?.min_score ?? 70)); }, [data.strategy?.min_score]);
   useEffect(() => { setEngine(data.strategy?.engine || 'v2'); }, [data.strategy?.engine]);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState({});
@@ -27,7 +29,7 @@ export default function Backtest({ data }) {
 
   const run = async () => {
     setRunning(true); setErr(''); setResult(null); setProgress({});
-    const s = withDefaults({ ...data.strategy, engine });
+    const s = withDefaults({ ...data.strategy, engine, min_score: minScore });
     const ltfMs = tfMs(tf), htfKey = HTF[tf], htfMs = htfKey ? tfMs(htfKey) : null;
     const per = [];
     try {
@@ -44,7 +46,7 @@ export default function Backtest({ data }) {
         const { is, oos } = splitIsOos(bt.trades);
         const mOos = metrics(oos, riskPct), mIs = metrics(is, riskPct);
         const g = gradeStrategy(m, mOos);
-        const cal = calibrate(bt.trades);
+        const cal = calibrate(bt.trades, s.min_score);
         per.push({ symbol: sym, trades: bt.trades.map((t) => ({ ...t, symbol: sym })), m, mIs, mOos, g, cal, from: bt.from, to: bt.to, candles: candles.length });
         upd(`Done · ${bt.trades.length} trades · grade ${g.grade}`);
         data.saveBacktest({
@@ -59,7 +61,7 @@ export default function Backtest({ data }) {
       const m = metrics(all, riskPct, to - from);
       const { is, oos } = splitIsOos(all);
       const mOos = metrics(oos, riskPct), mIs = metrics(is, riskPct);
-      setResult({ per, all, m, mIs, mOos, g: gradeStrategy(m, mOos), cal: calibrate(all), hold: holdStatsFromTrades(all), from, to, tf, source: getProvider(), engine: s.engine });
+      setResult({ per, all, m, mIs, mOos, g: gradeStrategy(m, mOos), cal: calibrate(all, s.min_score), minScore: s.min_score, hold: holdStatsFromTrades(all), from, to, tf, source: getProvider(), engine: s.engine });
     } catch (e) { setErr(`Could not load market data: ${e.message}`); }
     setRunning(false);
   };
@@ -87,6 +89,10 @@ export default function Backtest({ data }) {
         <div><label>Strategy</label>
           <div className="chips">{[['v2', 'v2 — filtered'], ['classic', 'Classic — original']].map(([k, l]) => <button key={k} className={`chip ${engine === k ? 'on' : ''}`} onClick={() => setEngine(k)}>{l}{(data.strategy?.engine || 'v2') === k ? ' · active' : ''}</button>)}</div>
         </div>
+        <div><label>Minimum score to trade</label>
+          <div className="chips">{[60, 70, 75, 80].map((v) => <button key={v} className={`chip ${minScore === v ? 'on' : ''}`} onClick={() => setMinScore(v)}>{v}+{+(data.strategy?.min_score ?? 70) === v ? ' · active' : ''}</button>)}</div>
+          <div className="muted small">Only signals scoring at least {minScore} are simulated — the same rule the live app uses.</div>
+        </div>
         <label className="check"><input type="checkbox" checked={weekend} onChange={(e) => setWeekend(e.target.checked)} /> Skip weekend signals</label>
         <button className="btn primary big" disabled={running || !symbols.length} onClick={run}>{running ? 'Running…' : 'Run backtest'}</button>
         {Object.keys(progress).length > 0 && (
@@ -104,7 +110,7 @@ export default function Backtest({ data }) {
           {latestSaved.map((b) => (
             <div key={b.id} className="saved-row">
               <span className={`grade-chip g${b.grade}`}>{b.grade}</span>
-              <b>{baseAsset(b.symbol)}</b> <span className="tag">{b.timeframe}</span> <span className="tag">{b.params?.engine === 'classic' ? 'Classic' : 'v2'}</span>
+              <b>{baseAsset(b.symbol)}</b> <span className="tag">{b.timeframe}</span> <span className="tag">{b.params?.engine === 'classic' ? 'Classic' : 'v2'}</span> <span className="tag">{b.params?.min_score ?? 60}+</span>
               <span className="muted small">{b.metrics?.n ?? 0} trades · {fmtR(b.metrics?.expectancy)} · PF {b.metrics?.profitFactor != null ? fmtPf(b.metrics.profitFactor) : '—'} · DD {b.metrics?.maxDDPct?.toFixed(1) ?? '—'}%</span>
               <span className="muted small grow right">{fmtSgt(b.created_at)} SGT</span>
               <button className="x" onClick={() => data.deleteBacktest(b.id)} title="Delete">×</button>
@@ -125,7 +131,7 @@ function Results({ r, riskPct }) {
       <div className="bt-top">
         <div className={`card grade-card g${g.grade}`}>
           <div className="grade-letter">{g.grade}{g.provisional ? <sup>*</sup> : ''}</div>
-          <div className="muted small">{r.engine === 'classic' ? 'Classic' : 'v2'} strategy grade · {r.per.length} coin{r.per.length > 1 ? 's' : ''} · {TIMEFRAMES.find((t) => t.key === r.tf)?.label}</div>
+          <div className="muted small">{r.engine === 'classic' ? 'Classic' : 'v2'} strategy grade · score {r.minScore}+ · {r.per.length} coin{r.per.length > 1 ? 's' : ''} · {TIMEFRAMES.find((t) => t.key === r.tf)?.label}</div>
           {g.provisional && <div className="muted small">* Fewer than 30 trades — not statistically reliable yet.</div>}
           <div className="muted small">{fmtSgt(r.from * 1000)} → {fmtSgt(r.to * 1000)} SGT · {SOURCES.find((x) => x.key === r.source)?.label}</div>
         </div>
@@ -172,10 +178,10 @@ function Results({ r, riskPct }) {
       <div className="bt-grid">
         <div className="card">
           <div className="card-title">Confidence calibration</div>
-          <p className="muted small">What each signal score actually delivered. Live signals show the real win rate for their band.</p>
+          <p className="muted small">What each signal score actually delivered (trading only scores {r.minScore}+). Live signals show the real win rate for their band.</p>
           <table className="htable"><thead><tr><th>Score</th><th className="r">Trades</th><th className="r">Win rate</th><th className="r">Avg result</th></tr></thead>
             <tbody>{r.cal.map((b) => (
-              <tr key={b.lo}><td>{b.lo}–{b.hi}%</td><td className="r">{b.n}</td><td className="r">{b.winRate != null ? `${b.winRate}%` : '—'}</td><td className={`r ${b.expR >= 0 ? 'up' : 'down'}`}>{fmtR(b.expR)}</td></tr>))}
+              <tr key={b.lo}><td>{b.lo}–{b.hi}</td><td className="r">{b.n}</td><td className="r">{b.winRate != null ? `${b.winRate}%` : '—'}</td><td className={`r ${b.expR >= 0 ? 'up' : 'down'}`}>{fmtR(b.expR)}</td></tr>))}
             </tbody></table>
         </div>
         <div className="card">
@@ -197,7 +203,7 @@ function Results({ r, riskPct }) {
               <tr key={i} className={t.r > 0 ? 'win' : 'loss'}>
                 <td>{fmtSgt(t.entryTime * 1000, { day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}</td>
                 <td><b>{baseAsset(t.symbol)}</b></td><td><span className={`badge sm ${t.side}`}>{t.side.toUpperCase()}</span></td>
-                <td className="r">{t.score}%</td><td className="r">{fmtPrice(t.entry)}</td><td className="r">{fmtPrice(t.exit)}</td>
+                <td className="r">{t.score}</td><td className="r">{fmtPrice(t.entry)}</td><td className="r">{fmtPrice(t.exit)}</td>
                 <td>{EXIT_LABEL[t.exitReason]}</td><td className="r muted">{fmtDuration(t.bars * tfMs(r.tf))}</td>
                 <td className={`r ${t.r > 0 ? 'up' : 'down'}`}><b>{fmtR(t.r)}</b></td>
               </tr>))}

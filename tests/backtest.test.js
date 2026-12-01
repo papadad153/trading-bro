@@ -50,7 +50,10 @@ test('metrics, grading and calibration', () => {
   assert.equal(g.grade, 'S');
   const bad = metrics(trades.map((t) => ({ ...t, r: -t.r })), 1);
   assert.equal(gradeStrategy(bad, null).grade, 'F');
-  assert.equal(calibrate(trades).length, 4);
+  assert.equal(calibrate(trades, 60).length, 4);
+  const c70 = calibrate(trades, 70);
+  assert.deepEqual(c70.map((b) => [b.lo, b.hi]), [[70, 79], [80, 89], [90, 100]]);
+  assert.equal(calibrate(trades, 75)[0].lo, 75);
 });
 
 test('HTF alignment never uses an unclosed higher-timeframe candle', () => {
@@ -85,4 +88,12 @@ test('classic engine: ATR stop, full exit at 2R target, no TP1', () => {
   const run = [bar(0, 101, 101, 100.5, 101), bar(1, 100.5, 100.6, 99.9, 100.3), bar(2, 101, 104.5, 100.8, 104)];
   const t = simulateTrade(run, sg, s, 900e3);
   assert.equal(t.exitReason, 'target'); assert.equal(+t.r.toFixed(6), 2);
+});
+
+test('min_score 70 filters out lower-scoring signals', () => {
+  let p = 100; const series = Array.from({ length: 1500 }, (_, i) => { const o = p; p = p * (1 + Math.sin(i / 40) * 0.004 + Math.sin(i * 1.7) * 0.003); return { time: i * 900, open: o, high: Math.max(o, p) * 1.002, low: Math.min(o, p) * 0.998, close: p, volume: 100 + (i % 7) * 20 }; });
+  const t60 = runBacktest({ candles: series, ltfMs: 900e3, strategy: { min_score: 60, adx_min: 0, htf_filter: false } }).trades;
+  const t70 = runBacktest({ candles: series, ltfMs: 900e3, strategy: { adx_min: 0, htf_filter: false } }).trades; // default 70
+  assert.ok(t70.every((t) => t.score >= 70));
+  assert.ok(t60.some((t) => t.score < 70));
 });
