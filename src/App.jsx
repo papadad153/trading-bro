@@ -51,7 +51,7 @@ export default function App() {
 
 function Main({ user }) {
   const data = useUserData(user);
-  const source = data.profile?.data_source || 'cryptocom';
+  const source = data.profile?.data_source === 'bybit' ? 'bybit' : 'binance';
   const tickers = useTickers(source, 8000);
   const [tab, setTab] = useRoute();
   const [symbol, setSymbol] = useState('BTCUSDT');

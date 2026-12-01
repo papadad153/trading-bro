@@ -4,7 +4,7 @@ Futures crypto signal app — live charts, indicators, and **buy/sell limit-orde
 
 ## Features
 - **Login** — Supabase email/password auth (sign up, sign in, password reset).
-- **Live chart** — perpetual futures from **Crypto.com Exchange** (default), Binance or Bybit, with automatic fallback. Read-only public data — no API keys, no orders. `api/cdc.js` is a read-only Vercel proxy used only if the browser blocks direct Crypto.com calls. Timeframes: 1m · 5m · 15m · 1H · 4H · 1D.
+- **Live chart** — USDⓈ-M perpetual futures from **Binance** (default) with automatic **Bybit** fallback. Read-only public data — no API keys, no orders. Timeframes: 1m · 5m · 15m · 1H · 4H · 1D.
 - **Indicators** (toggle chips) — EMA 9/21, EMA 200, Bollinger Bands, VWAP, Volume, RSI pane, MACD pane, signal markers.
 - **Buy / Sell triggers** — on each closed candle the engine scores EMA cross, trend (EMA 200), RSI, MACD and Bollinger. A score ≥ 60% fires a **BUY LIMIT** or **SELL LIMIT** with entry, stop loss (ATR-based), take profit (reward:risk), and position size from your risk %. Saved to Supabase, with in-app toast, sound and browser notification.
 - **Exit alerts** — every trigger states where to buy in, take profit and cut loss. If you hold a position and an opposite trigger fires, you get an **EXIT NOW** alert.
@@ -18,7 +18,7 @@ Futures crypto signal app — live charts, indicators, and **buy/sell limit-orde
 ## Strategy v2 (grade-S framework)
 - **Signals** — EMA cross, RSI, MACD, Bollinger, EMA200 plus independent filters: **higher-timeframe trend** (15m→4H, 1H→4H, 4H→1D, no lookahead), **ADX regime** (skips ranging markets), **volume confirmation**. Blocked setups show *why* they were filtered.
 - **Entries/exits** — limit at an EMA21 pullback, stop beyond swing structure (+0.2 ATR, clamped 0.75–3 ATR), **TP1 at 1R (50%) → stop to breakeven → ATR trailing runner**, time stop.
-- **Backtest** (`/backtest`) — paged history (Crypto.com/Binance/Bybit), simulates the exact live rules with maker/taker fees, slippage and funding; conservative same-candle handling. Reports expectancy (R), profit factor, max drawdown, SQN, in-sample vs out-of-sample, per-coin results, exit breakdown, equity curve and an **S–F grade**. Results calibrate the live score ("this band won 58%, +0.3R").
+- **Backtest** (`/backtest`) — paged history (Binance/Bybit), simulates the exact live rules with maker/taker fees, slippage and funding; conservative same-candle handling. Reports expectancy (R), profit factor, max drawdown, SQN, in-sample vs out-of-sample, per-coin results, exit breakdown, equity curve and an **S–F grade**. Results calibrate the live score ("this band won 58%, +0.3R").
 - **Risk guardrails** — daily loss limit (R) and losing-streak pause, max open positions and total open risk (crypto treated as one correlated bucket), leverage capped so liquidation sits beyond the stop, news blackout windows, optional weekend filter, funding-rate crowding warning. Overrides are logged on the trade.
 - **Journal** — paper/live mode, R-multiple, best/worst excursion (MFE/MAE), fees; History "What's working" breakdown by coin, timeframe, side, SGT hour, weekday and score band.
 

@@ -19,7 +19,7 @@ export function useCandles(symbol, tf, source) {
         setState({ loading: false, error: null, live: true, provider: getProvider() });
         unsub = subscribeKlines(symbol, tf, (bar) => {
           const { closed, ...b } = bar;
-          // A newer candle opening means the previous one closed (Crypto.com has no "closed" flag).
+          // A newer candle opening means the previous one closed (covers sources without a "closed" flag).
           if (b.time > lastTime.current) { lastTime.current = b.time; setClosedTick((t) => t + 1); }
           else if (closed) setClosedTick((t) => t + 1);
           setCandles((prev) => {

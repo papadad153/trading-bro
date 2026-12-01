@@ -72,7 +72,7 @@ export default function Settings({ data, user, onSignOut }) {
           <label>Default timeframe<select value={p.default_timeframe} onChange={(e) => setP({ ...p, default_timeframe: e.target.value })}>{TIMEFRAMES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select></label>
           <label>Account size (USDT)<input type="number" step="any" value={p.account_size} onChange={(e) => setP({ ...p, account_size: e.target.value })} /></label>
           <label>Risk per trade % (= 1R)<input type="number" step="0.1" value={p.risk_per_trade_pct} onChange={(e) => setP({ ...p, risk_per_trade_pct: e.target.value })} /></label>
-          <label>Market data source<select value={p.data_source || 'cryptocom'} onChange={(e) => setP({ ...p, data_source: e.target.value })}>{SOURCES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></label>
+          <label>Market data source<select value={p.data_source === 'bybit' ? 'bybit' : 'binance'} onChange={(e) => setP({ ...p, data_source: e.target.value })}>{SOURCES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></label>
           <label>Default leverage<input type="number" min="1" max="125" value={p.default_leverage} onChange={(e) => setP({ ...p, default_leverage: e.target.value })} /></label>
         </div>
         <div className="card-title">Risk guardrails</div>

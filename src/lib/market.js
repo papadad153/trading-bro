@@ -1,27 +1,24 @@
 // Public futures market data (USD-margined perpetuals). Read-only: no API keys, no order placement.
-// Sources: Crypto.com Exchange (default), Binance USDⓈ-M, Bybit linear. Auto-falls back if one is unreachable.
+// Sources: Binance USDⓈ-M (default), Bybit linear (automatic fallback if Binance is unreachable).
 // App symbols use the "BTCUSDT" form; each provider maps to its own instrument name.
 
 export const TIMEFRAMES = [
-  { key: '1m', label: '1m', ms: 60e3, bybit: '1', cdc: '1m' },
-  { key: '5m', label: '5m', ms: 300e3, bybit: '5', cdc: '5m' },
-  { key: '15m', label: '15m', ms: 900e3, bybit: '15', cdc: '15m' },
-  { key: '1h', label: '1H', ms: 3600e3, bybit: '60', cdc: '1h' },
-  { key: '4h', label: '4H', ms: 14400e3, bybit: '240', cdc: '4h' },
-  { key: '1d', label: '1D', ms: 86400e3, bybit: 'D', cdc: '1D' },
+  { key: '1m', label: '1m', ms: 60e3, bybit: '1' },
+  { key: '5m', label: '5m', ms: 300e3, bybit: '5' },
+  { key: '15m', label: '15m', ms: 900e3, bybit: '15' },
+  { key: '1h', label: '1H', ms: 3600e3, bybit: '60' },
+  { key: '4h', label: '4H', ms: 14400e3, bybit: '240' },
+  { key: '1d', label: '1D', ms: 86400e3, bybit: 'D' },
 ];
 export const tfMs = (tf) => TIMEFRAMES.find((t) => t.key === tf)?.ms ?? 900e3;
 const tfOf = (tf) => TIMEFRAMES.find((t) => t.key === tf);
 
 export const SOURCES = [
-  { key: 'cryptocom', label: 'Crypto.com' },
   { key: 'binance', label: 'Binance' },
   { key: 'bybit', label: 'Bybit' },
 ];
 
 const base = (sym) => sym.replace(/USDT$/, '');
-const cdcInst = (sym) => `${base(sym)}USD-PERP`;
-const fromCdcInst = (i) => (i.endsWith('USD-PERP') ? i.replace('USD-PERP', 'USDT') : null);
 
 async function fetchJson(url) {
   const res = await fetch(url);
@@ -29,44 +26,7 @@ async function fetchJson(url) {
   return res.json();
 }
 
-// Crypto.com: call directly; if the browser blocks it (CORS), go through our read-only /api/cdc proxy on Vercel.
-async function cdc(method, params = '') {
-  try { return await fetchJson(`https://api.crypto.com/exchange/v1/public/${method}${params ? `?${params}` : ''}`); }
-  catch { return fetchJson(`/api/cdc?method=${method}${params ? `&${params}` : ''}`); }
-}
-
 const P = {
-  cryptocom: {
-    pageSize: 300,
-    async klines(symbol, tf, limit, end) {
-      const d = await cdc('get-candlestick', `instrument_name=${cdcInst(symbol)}&timeframe=${tfOf(tf).cdc}&count=${Math.min(limit, 300)}${end ? `&end_ts=${end}` : ''}`);
-      if (d.code !== 0) throw new Error(d.message || 'Crypto.com error');
-      return d.result.data
-        .map((k) => ({ time: k.t / 1000, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v }))
-        .sort((a, b) => a.time - b.time);
-    },
-    async tickers() {
-      const d = await cdc('get-tickers');
-      const out = {};
-      for (const t of d.result.data) {
-        const s = fromCdcInst(t.i);
-        if (s) out[s] = { price: +t.a, changePct: +t.c * 100, volume: +t.vv };
-      }
-      return out;
-    },
-    ws(symbol, tf, onBar) {
-      const ws = new WebSocket('wss://stream.crypto.com/exchange/v1/market');
-      ws.onopen = () => setTimeout(() => ws.readyState === 1 && ws.send(JSON.stringify({
-        id: 1, method: 'subscribe', params: { channels: [`candlestick.${tfOf(tf).cdc}.${cdcInst(symbol)}`] }, nonce: Date.now(),
-      })), 1000); // Crypto.com asks clients to wait ~1s after connect
-      ws.onmessage = (e) => {
-        const m = JSON.parse(e.data);
-        if (m.method === 'public/heartbeat') return ws.send(JSON.stringify({ id: m.id, method: 'public/respond-heartbeat' }));
-        (m.result?.data || []).forEach((k) => onBar({ time: k.t / 1000, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v, closed: false }));
-      };
-      return ws;
-    },
-  },
   binance: {
     pageSize: 1500,
     async klines(symbol, tf, limit, end) {
@@ -114,13 +74,13 @@ const P = {
   },
 };
 
-let preferred = 'cryptocom';
+let preferred = 'binance';
 let active = null;
 export const setPreferredSource = (s) => { if (P[s]) { preferred = s; active = null; } };
 export const getProvider = () => active;
 const order = () => [active || preferred, ...SOURCES.map((s) => s.key)].filter((v, i, a) => a.indexOf(v) === i);
 
-/** Recent candles (pages automatically when the source returns fewer per call, e.g. Crypto.com = 300). */
+/** Recent candles (pages automatically when more are needed than one request returns). */
 export const fetchCandles = (symbol, tf, limit = 500) => fetchHistory(symbol, tf, limit);
 
 export async function fetchTickers() {
