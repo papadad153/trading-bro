@@ -7,14 +7,16 @@ import { fmtPrice, baseAsset, fmtUsd, fmtSgt } from './lib/format.js';
 import { fmtDuration } from './lib/signals.js';
 import Auth from './components/Auth.jsx';
 import TradeView from './components/TradeView.jsx';
-import Board, { calcPnl } from './components/Board.jsx';
+import Board from './components/Board.jsx';
+import Backtest from './components/Backtest.jsx';
+import { manageStep } from './lib/risk.js';
 import SignalsView from './components/SignalsView.jsx';
 import Settings from './components/Settings.jsx';
 import History from './components/History.jsx';
 import SetupModal from './components/SetupModal.jsx';
 
-const TABS = [['trade', 'Trade', '📈'], ['board', 'Board', '🗂️'], ['signals', 'Signals', '⚡'], ['history', 'History', '🕘'], ['settings', 'Settings', '⚙️']];
-// Each tab is its own page/URL: /, /board, /signals, /history, /settings
+const TABS = [['trade', 'Trade', '📈'], ['board', 'Board', '🗂️'], ['signals', 'Signals', '⚡'], ['history', 'History', '🕘'], ['backtest', 'Backtest', '🧪'], ['settings', 'Settings', '⚙️']];
+// Each tab is its own page/URL: /, /board, /signals, /history, /backtest, /settings
 const pathOf = (tab) => (tab === 'trade' ? '/' : `/${tab}`);
 const tabOf = (path) => TABS.find(([k]) => pathOf(k) === path.replace(/\/+$/, '') || (k === 'trade' && path === '/'))?.[0] || 'trade';
 
@@ -71,30 +73,32 @@ function Main({ user }) {
     setTimeout(() => setToasts((x) => x.filter((y) => y.id !== t.id)), 7000);
   }), []);
 
-  // Board monitor: limit fills, stop-loss and take-profit hits
+  // Live trade manager: limit fills → TP1 partial + breakeven → trailing stop → close; time-stop alerts; MAE/MFE journal
   useEffect(() => {
     if (!Object.keys(tickers).length) return;
     data.setups.forEach((s) => {
       const px = tickers[s.symbol]?.price; if (!px) return;
-      const L = s.side === 'long', name = `${baseAsset(s.symbol)} ${L ? 'LONG' : 'SHORT'}`;
-      if (s.stage === 'limit_set' && s.limit_price && (L ? px <= s.limit_price : px >= s.limit_price)) {
-        const holdMs = (s.hold_minutes || 0) * 60000;
-        data.updateSetup(s.id, { stage: 'in_position', filled_at: new Date().toISOString(), ...(holdMs ? { due_at: new Date(Date.now() + holdMs).toISOString() } : {}) });
-        notify(`Limit filled · ${name}`, `${L ? 'Bought' : 'Sold'} @ ${fmtPrice(+s.limit_price)}. Set SL ${fmtPrice(+s.stop_loss)} / TP ${fmtPrice(+s.take_profit)}.${holdMs ? ` Time stop: ${fmtDuration(holdMs)}.` : ''}`, 'info');
-      } else if (s.stage === 'in_position') {
-        const hitTp = s.take_profit && (L ? px >= s.take_profit : px <= s.take_profit);
-        const hitSl = s.stop_loss && (L ? px <= s.stop_loss : px >= s.stop_loss);
-        const timeUp = s.hold_minutes && s.filled_at && Date.now() > new Date(s.filled_at).getTime() + s.hold_minutes * 60000;
-        if (timeUp && !hitTp && !hitSl && !timeStopSent.current.has(s.id)) {
-          timeStopSent.current.add(s.id);
-          notify(`Time stop · ${name}`, `Held ${fmtDuration(s.hold_minutes * 60000)} without TP/SL. Consider closing near ${fmtPrice(px)}.`, 'loss');
+      const L = s.side === 'long', name = `${baseAsset(s.symbol)} ${L ? 'LONG' : 'SHORT'}${s.is_paper === false ? '' : ' (paper)'}`;
+      const step = manageStep(s, px, data.strategy);
+      if (step) {
+        data.updateSetup(s.id, step.patch);
+        for (const ev of step.events) {
+          if (ev.kind === 'fill') {
+            const holdMs = (s.hold_minutes || 0) * 60000;
+            notify(`Limit filled · ${name}`, `${L ? 'Bought' : 'Sold'} @ ${fmtPrice(+s.limit_price)}. Set stop ${fmtPrice(+s.stop_loss)}${s.tp1 ? ` and TP1 ${fmtPrice(+s.tp1)} (${s.tp1_pct ?? 50}%)` : ` / TP ${fmtPrice(+s.take_profit)}`}.${holdMs ? ` Time stop: ${fmtDuration(holdMs)}.` : ''}`, 'info');
+          } else if (ev.kind === 'tp1') {
+            notify(`TP1 hit · ${name}`, `Close ${s.tp1_pct ?? 50}% @ ${fmtPrice(ev.price)} and move your stop to breakeven ${fmtPrice(+s.limit_price)}.`, 'win');
+          } else if (ev.kind === 'trail') {
+            notify(`Move stop · ${name}`, `Trail your stop to ${fmtPrice(ev.price)} to lock in profit.`, 'info');
+          } else if (ev.kind === 'close') {
+            const p = step.patch, label = { stop: 'Stop loss hit', breakeven: 'Breakeven stop hit', trail: 'Trailing stop hit', target: 'Take profit hit' }[ev.reason];
+            notify(`${label} · ${name}`, `${L ? 'Sell' : 'Buy back'} @ ${fmtPrice(ev.price)} · P&L ${fmtUsd(p.pnl)} (${p.r_multiple >= 0 ? '+' : ''}${p.r_multiple}R)`, p.pnl >= 0 ? 'win' : 'loss');
+          }
         }
-        if (hitTp || hitSl) {
-          const exit = +(hitTp ? s.take_profit : s.stop_loss);
-          const pnl = calcPnl(s, exit);
-          data.updateSetup(s.id, { stage: 'closed', exit_price: exit, pnl, closed_at: new Date().toISOString() });
-          notify(`${hitTp ? 'Take profit' : 'Stop loss'} hit · ${name}`, `${L ? 'Sell' : 'Buy back'} @ ${fmtPrice(exit)}${pnl != null ? ` · P&L ${fmtUsd(pnl)}` : ''}`, hitTp ? 'win' : 'loss');
-        }
+      }
+      if (s.stage === 'in_position' && s.hold_minutes && s.filled_at && Date.now() > new Date(s.filled_at).getTime() + s.hold_minutes * 60000 && !timeStopSent.current.has(s.id)) {
+        timeStopSent.current.add(s.id);
+        notify(`Time stop · ${name}`, `Held ${fmtDuration(s.hold_minutes * 60000)} without hitting the stop or target. Close near ${fmtPrice(px)}.`, 'loss');
       }
     });
   }, [tickers]); // eslint-disable-line
@@ -119,10 +123,11 @@ function Main({ user }) {
       {data.error && <div className="error banner" onClick={data.clearError}>{data.error} (tap to dismiss)</div>}
 
       <main className="content">
-        {tab === 'trade' && <TradeView data={data} tickers={tickers} source={source} symbol={symbol} setSymbol={setSymbol} tf={tf} setTf={setTf} onNewSetup={(init) => setModal(init)} />}
+        {tab === 'trade' && <TradeView data={data} tickers={tickers} source={source} symbol={symbol} setSymbol={setSymbol} tf={tf} setTf={setTf} onNewSetup={(init) => setModal(init)} goBacktest={() => setTab('backtest')} />}
         {tab === 'board' && <Board data={data} tickers={tickers} onEdit={(s) => setModal(s)} onNew={(s) => setModal(s)} />}
         {tab === 'signals' && <SignalsView data={data} tickers={tickers} onOpen={(s) => { setSymbol(s.symbol); setTf(s.timeframe); setTab('trade'); }} />}
         {tab === 'history' && <History data={data} />}
+        {tab === 'backtest' && <Backtest data={data} />}
         {tab === 'settings' && <Settings data={data} user={user} onSignOut={() => supabase.auth.signOut()} />}
       </main>
 

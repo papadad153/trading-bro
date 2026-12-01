@@ -37,8 +37,9 @@ async function cdc(method, params = '') {
 
 const P = {
   cryptocom: {
-    async klines(symbol, tf, limit) {
-      const d = await cdc('get-candlestick', `instrument_name=${cdcInst(symbol)}&timeframe=${tfOf(tf).cdc}&count=${Math.min(limit, 300)}`);
+    pageSize: 300,
+    async klines(symbol, tf, limit, end) {
+      const d = await cdc('get-candlestick', `instrument_name=${cdcInst(symbol)}&timeframe=${tfOf(tf).cdc}&count=${Math.min(limit, 300)}${end ? `&end_ts=${end}` : ''}`);
       if (d.code !== 0) throw new Error(d.message || 'Crypto.com error');
       return d.result.data
         .map((k) => ({ time: k.t / 1000, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v }))
@@ -67,8 +68,9 @@ const P = {
     },
   },
   binance: {
-    async klines(symbol, tf, limit) {
-      const d = await fetchJson(`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${tf}&limit=${limit}`);
+    pageSize: 1500,
+    async klines(symbol, tf, limit, end) {
+      const d = await fetchJson(`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${tf}&limit=${Math.min(limit, 1500)}${end ? `&endTime=${end}` : ''}`);
       return d.map((k) => ({ time: k[0] / 1000, open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
     },
     async tickers() {
@@ -85,8 +87,9 @@ const P = {
     },
   },
   bybit: {
-    async klines(symbol, tf, limit) {
-      const d = await fetchJson(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${tfOf(tf).bybit}&limit=${Math.min(limit, 1000)}`);
+    pageSize: 1000,
+    async klines(symbol, tf, limit, end) {
+      const d = await fetchJson(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${tfOf(tf).bybit}&limit=${Math.min(limit, 1000)}${end ? `&end=${end}` : ''}`);
       if (d.retCode !== 0) throw new Error(d.retMsg);
       return d.result.list.map((k) => ({ time: +k[0] / 1000, open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] })).reverse();
     },
@@ -117,13 +120,8 @@ export const setPreferredSource = (s) => { if (P[s]) { preferred = s; active = n
 export const getProvider = () => active;
 const order = () => [active || preferred, ...SOURCES.map((s) => s.key)].filter((v, i, a) => a.indexOf(v) === i);
 
-export async function fetchCandles(symbol, tf, limit = 500) {
-  let lastErr;
-  for (const name of order()) {
-    try { const c = await P[name].klines(symbol, tf, limit); if (!c.length) throw new Error('no data'); active = name; return c; } catch (e) { lastErr = e; }
-  }
-  throw lastErr;
-}
+/** Recent candles (pages automatically when the source returns fewer per call, e.g. Crypto.com = 300). */
+export const fetchCandles = (symbol, tf, limit = 500) => fetchHistory(symbol, tf, limit);
 
 export async function fetchTickers() {
   let lastErr;
@@ -144,4 +142,41 @@ export function subscribeKlines(symbol, tf, onBar) {
   };
   connect();
   return () => { stopped = true; clearTimeout(retry); ws && ws.close(); };
+}
+
+/**
+ * Long history for backtests: pages backwards until `bars` candles are loaded or the source runs out.
+ * onProgress(loaded, target) is called after each page.
+ */
+export async function fetchHistory(symbol, tf, bars, onProgress) {
+  let lastErr;
+  for (const name of order()) {
+    try {
+      const p = P[name];
+      const map = new Map();
+      let end = null, guard = 0;
+      while (map.size < bars && guard++ < 60) {
+        const page = await p.klines(symbol, tf, Math.min(p.pageSize, bars - map.size + 1), end);
+        if (!page.length) break;
+        const before = map.size;
+        for (const c of page) map.set(c.time, c);
+        onProgress?.(Math.min(map.size, bars), bars);
+        if (map.size === before) break; // no older data
+        end = page[0].time * 1000 - 1;
+      }
+      const out = [...map.values()].sort((a, b) => a.time - b.time).slice(-bars);
+      if (!out.length) throw new Error('no data');
+      active = name;
+      return out;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+
+/** Latest funding rate (% per 8h) for crowding warnings. Binance public endpoint; null if unavailable. */
+export async function fetchFunding(symbol) {
+  try {
+    const d = await fetchJson(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${symbol}`);
+    return { ratePct: +d.lastFundingRate * 100, nextTime: d.nextFundingTime };
+  } catch { return null; }
 }

@@ -1,14 +1,41 @@
-import { ema, rsi, macd, bollinger, atr } from './indicators.js';
+import { ema, sma, rsi, macd, bollinger, atr, adx, lowest, highest } from './indicators.js';
+
+/* =====================================================================
+ * Strategy v2 — trend-following pullback entries with independent filters
+ *
+ *  Signal score (0–100) on each CLOSED candle:
+ *    EMA 9/21 cross (30) or alignment (15) · RSI momentum (25/15) · MACD (25/10)
+ *    Bollinger tag (10) · LTF trend EMA200 (15) · HTF alignment (15) · ADX trend (10) · volume (±10)
+ *  Vetoes (signal is blocked, not just down-scored):
+ *    HTF trend against the trade (htf_filter) · ADX below adx_min (ranging market)
+ *  Plan:
+ *    Limit = pullback to EMA21 if it sits 0.1–1.0 ATR away, else close ∓ limit_offset_atr·ATR
+ *    Stop  = beyond the swing low/high of the last swing_lookback candles + 0.2 ATR, clamped to 0.75–3 ATR
+ *    TP1   = tp1_r × R (take tp1_pct%, move stop to breakeven)
+ *    Runner = trail at peak ∓ trail_atr_mult × ATR; reward_risk × R shown as a reference target
+ * ===================================================================== */
 
 export const DEFAULT_STRATEGY = {
   ema_fast: 9, ema_slow: 21, ema_trend: 200,
   rsi_period: 14, rsi_overbought: 70, rsi_oversold: 30,
   atr_period: 14, atr_sl_mult: 1.5, reward_risk: 2.0, limit_offset_atr: 0.25,
+  htf_filter: true, adx_min: 20, volume_filter: true, swing_lookback: 10,
+  tp1_r: 1.0, tp1_pct: 50, trail_atr_mult: 2.5,
+  maker_fee_pct: 0.02, taker_fee_pct: 0.05, slippage_pct: 0.02, funding_pct_8h: 0.01,
+};
+export const withDefaults = (s) => {
+  const o = { ...DEFAULT_STRATEGY };
+  for (const k of Object.keys(DEFAULT_STRATEGY)) if (s && s[k] != null) o[k] = typeof DEFAULT_STRATEGY[k] === 'boolean' ? !!s[k] : +s[k];
+  return o;
 };
 
 export const MIN_CONFIDENCE = 60;
 
+/** Higher timeframe used for trend alignment. */
+export const HTF = { '1m': '15m', '5m': '1h', '15m': '4h', '1h': '4h', '4h': '1d', '1d': null };
+
 export function computeIndicators(candles, s = DEFAULT_STRATEGY) {
+  s = withDefaults(s);
   const closes = candles.map((c) => c.close);
   return {
     emaFast: ema(closes, s.ema_fast),
@@ -18,21 +45,39 @@ export function computeIndicators(candles, s = DEFAULT_STRATEGY) {
     macd: macd(closes),
     bb: bollinger(closes),
     atr: atr(candles, s.atr_period),
+    adx: adx(candles, 14),
+    volSma: sma(candles.map((c) => c.volume || 0), 20),
+    htf: null,
   };
 }
 
 /**
- * Score bar i for long and short. Returns { long: {score, reasons}, short: {...} }.
- * Each rule adds points; max 100.
+ * Higher-timeframe trend per LTF candle, with NO lookahead: an HTF candle only counts once it has closed
+ * by the close of the LTF candle. Trend = HTF close vs HTF EMA50 and EMA50 slope over 3 HTF candles.
  */
+export function alignHtfTrend(ltf, ltfMs, htf, htfMs) {
+  const out = new Array(ltf.length).fill(null);
+  if (!htf?.length) return out;
+  const e = ema(htf.map((c) => c.close), 50);
+  let j = -1;
+  for (let i = 0; i < ltf.length; i++) {
+    const closeT = ltf[i].time * 1000 + ltfMs;
+    while (j + 1 < htf.length && htf[j + 1].time * 1000 + htfMs <= closeT) j++;
+    if (j < 3 || e[j] == null || e[j - 3] == null) continue;
+    const c = htf[j].close;
+    out[i] = c > e[j] && e[j] > e[j - 3] ? 'up' : c < e[j] && e[j] < e[j - 3] ? 'down' : 'flat';
+  }
+  return out;
+}
+
 function scoreBar(candles, ind, i, s) {
   const c = candles[i];
   const f = ind.emaFast, sl = ind.emaSlow, tr = ind.emaTrend, r = ind.rsi, h = ind.macd.hist, bb = ind.bb;
-  const L = { score: 0, reasons: [] }, S = { score: 0, reasons: [] };
+  const L = { score: 0, reasons: [], blocked: [] }, S = { score: 0, reasons: [], blocked: [] };
   const add = (o, pts, why) => { o.score += pts; o.reasons.push(why); };
   if ([f[i], sl[i], r[i], r[i - 1], h[i], h[i - 1]].some((v) => v == null)) return { long: L, short: S };
 
-  // 1. EMA cross within last 3 bars (30) or alignment (15)
+  // 1. EMA cross within last 3 candles (30) or alignment (15)
   let crossUp = false, crossDown = false;
   for (let k = i; k > i - 3 && k > 0; k--) {
     if (f[k - 1] != null && sl[k - 1] != null) {
@@ -45,13 +90,7 @@ function scoreBar(candles, ind, i, s) {
   if (crossDown) add(S, 30, `EMA ${s.ema_fast} crossed below EMA ${s.ema_slow}`);
   else if (f[i] < sl[i]) add(S, 15, `EMA ${s.ema_fast} below EMA ${s.ema_slow}`);
 
-  // 2. Trend filter (20)
-  if (tr[i] != null) {
-    if (c.close > tr[i]) add(L, 20, `Price above EMA ${s.ema_trend} (uptrend)`);
-    else add(S, 20, `Price below EMA ${s.ema_trend} (downtrend)`);
-  }
-
-  // 3. RSI momentum (25)
+  // 2. RSI momentum
   if (r[i - 1] < s.rsi_oversold && r[i] >= s.rsi_oversold) add(L, 25, `RSI bounced out of oversold (${r[i].toFixed(0)})`);
   else if (r[i] > 50 && r[i] < s.rsi_overbought && r[i] > r[i - 1]) add(L, 15, `RSI rising (${r[i].toFixed(0)})`);
   if (r[i - 1] > s.rsi_overbought && r[i] <= s.rsi_overbought) add(S, 25, `RSI dropped out of overbought (${r[i].toFixed(0)})`);
@@ -59,50 +98,100 @@ function scoreBar(candles, ind, i, s) {
   if (r[i] >= s.rsi_overbought) { L.score -= 15; L.reasons.push('RSI overbought — chasing risk'); }
   if (r[i] <= s.rsi_oversold) { S.score -= 15; S.reasons.push('RSI oversold — chasing risk'); }
 
-  // 4. MACD histogram (25)
+  // 3. MACD histogram
   if (h[i - 1] <= 0 && h[i] > 0) add(L, 25, 'MACD histogram flipped positive');
   else if (h[i] > 0 && h[i] > h[i - 1]) add(L, 10, 'MACD momentum building');
   if (h[i - 1] >= 0 && h[i] < 0) add(S, 25, 'MACD histogram flipped negative');
   else if (h[i] < 0 && h[i] < h[i - 1]) add(S, 10, 'MACD momentum weakening');
 
-  // 5. Bollinger context (bonus/penalty)
+  // 4. Bollinger tag
   if (bb.lower[i] != null) {
     if (c.low <= bb.lower[i]) add(L, 10, 'Tagged lower Bollinger Band');
     if (c.high >= bb.upper[i]) add(S, 10, 'Tagged upper Bollinger Band');
   }
+
+  // 5. Trend on this timeframe (EMA 200)
+  if (tr[i] != null) {
+    if (c.close > tr[i]) add(L, 15, `Price above EMA ${s.ema_trend}`);
+    else add(S, 15, `Price below EMA ${s.ema_trend}`);
+  }
+
+  // 6. Higher-timeframe alignment (independent of this timeframe's momentum)
+  const ht = ind.htf?.[i];
+  if (ht === 'up') { add(L, 15, 'Higher timeframe trend up'); if (s.htf_filter) S.blocked.push('Higher timeframe trend is up'); }
+  else if (ht === 'down') { add(S, 15, 'Higher timeframe trend down'); if (s.htf_filter) L.blocked.push('Higher timeframe trend is down'); }
+  else if (ht === 'flat' && s.htf_filter) { L.blocked.push('Higher timeframe has no clear trend'); S.blocked.push('Higher timeframe has no clear trend'); }
+
+  // 7. Regime: ADX trend strength
+  const ax = ind.adx[i];
+  if (ax != null) {
+    if (ax >= s.adx_min) { add(L, 10, `Trending market (ADX ${ax.toFixed(0)})`); add(S, 10, `Trending market (ADX ${ax.toFixed(0)})`); }
+    else if (s.adx_min > 0) { const why = `Ranging market (ADX ${ax.toFixed(0)} < ${s.adx_min})`; L.blocked.push(why); S.blocked.push(why); }
+  }
+
+  // 8. Volume participation
+  const va = ind.volSma[i];
+  if (s.volume_filter && va > 0 && c.volume > 0) {
+    if (c.volume >= va * 1.2) { const why = `Volume ${(c.volume / va).toFixed(1)}× average`; add(L, 10, why); add(S, 10, why); }
+    else if (c.volume < va * 0.8) { const why = 'Low volume — weak participation'; L.score -= 10; S.score -= 10; L.reasons.push(why); S.reasons.push(why); }
+  }
+
   L.score = Math.max(0, Math.min(100, L.score));
   S.score = Math.max(0, Math.min(100, S.score));
   return { long: L, short: S };
 }
 
-function buildSignal(side, candles, ind, i, s, score, reasons) {
-  const c = candles[i];
-  const a = ind.atr[i];
+/** Entry / stop / targets for a side at candle i. */
+export function buildPlan(side, candles, ind, i, s) {
+  s = withDefaults(s);
+  const c = candles[i], a = ind.atr[i];
   if (!a) return null;
-  const off = a * s.limit_offset_atr;
-  const limit = side === 'long' ? c.close - off : c.close + off; // buy the dip / sell the rip
-  // Trigger arms the limit order just before price reaches it (0.1 × ATR ahead of the limit).
-  const trigger = side === 'long' ? limit + a * 0.1 : limit - a * 0.1;
-  const risk = a * s.atr_sl_mult;
-  const stop = side === 'long' ? limit - risk : limit + risk;
-  const tp = side === 'long' ? limit + risk * s.reward_risk : limit - risk * s.reward_risk;
+  const dir = side === 'long' ? 1 : -1;
+  // Entry: pullback to EMA21 when it is a sensible distance away, else a small ATR offset
+  const e21 = ind.emaSlow[i];
+  const gap = e21 != null ? (c.close - e21) * dir : null; // positive = EMA is on the "dip" side
+  let limit, entryWhy;
+  if (gap != null && gap >= 0.1 * a && gap <= 1.0 * a) { limit = e21; entryWhy = `Pullback to EMA ${s.ema_slow}`; }
+  else { limit = c.close - dir * a * s.limit_offset_atr; entryWhy = `${s.limit_offset_atr} ATR pullback`; }
+  const trigger = limit + dir * a * 0.1;
+  // Stop: beyond recent swing structure + buffer, clamped to a sane ATR range
+  let dist;
+  if (s.swing_lookback > 0) {
+    const swing = side === 'long' ? lowest(candles, i, s.swing_lookback) - 0.2 * a : highest(candles, i, s.swing_lookback) + 0.2 * a;
+    dist = (limit - swing) * dir;
+  } else dist = a * s.atr_sl_mult;
+  dist = Math.min(3 * a, Math.max(0.75 * a, dist));
+  const stop = limit - dir * dist;
   return {
-    side, trigger_price: trigger, limit_price: limit, stop_loss: stop, take_profit: tp,
-    confidence: Math.round(score), reasons, candle_time: c.time, index: i, close: c.close,
+    side, trigger_price: trigger, limit_price: limit, stop_loss: stop,
+    tp1: limit + dir * dist * s.tp1_r, take_profit: limit + dir * dist * s.reward_risk,
+    risk_per_unit: dist, atr: a, entry_why: entryWhy, close: c.close,
   };
 }
 
-/** Evaluate one closed bar; returns a signal or null. */
-export function evaluateBar(candles, ind, i, s = DEFAULT_STRATEGY, min = MIN_CONFIDENCE) {
+/**
+ * Evaluate one closed candle. Returns a signal (possibly with `blocked` reasons when includeBlocked) or null.
+ */
+export function evaluateBar(candles, ind, i, s = DEFAULT_STRATEGY, min = MIN_CONFIDENCE, includeBlocked = false) {
+  s = withDefaults(s);
   const { long, short } = scoreBar(candles, ind, i, s);
-  const best = long.score >= short.score ? ['long', long] : ['short', short];
-  if (best[1].score < min || long.score === short.score) return null;
-  return buildSignal(best[0], candles, ind, i, s, best[1].score, best[1].reasons);
+  if (long.score === short.score) return null;
+  const [side, o] = long.score > short.score ? ['long', long] : ['short', short];
+  if (o.score < min) return null;
+  if (o.blocked.length && !includeBlocked) return null;
+  const plan = buildPlan(side, candles, ind, i, s);
+  if (!plan) return null;
+  return {
+    ...plan, confidence: Math.round(o.score), reasons: [plan.entry_why, ...o.reasons], blocked: o.blocked,
+    candle_time: candles[i].time, index: i, htf_trend: ind.htf?.[i] ?? null, adx: ind.adx[i],
+  };
 }
 
-/** Scan history; de-duplicates consecutive same-side signals. */
-export function scanSignals(candles, s = DEFAULT_STRATEGY, min = MIN_CONFIDENCE) {
+/** Scan history for tradable (non-blocked) signals; de-duplicates same-side repeats within 5 candles. */
+export function scanSignals(candles, s = DEFAULT_STRATEGY, min = MIN_CONFIDENCE, htf = null) {
+  s = withDefaults(s);
   const ind = computeIndicators(candles, s);
+  if (htf) ind.htf = htf;
   const out = [];
   let lastSide = null, lastIdx = -99;
   for (let i = 2; i < candles.length; i++) {
@@ -125,40 +214,20 @@ export function positionSize({ accountSize, riskPct, entry, stop, leverage = 1 }
 }
 
 /* ---------------- Holding period ----------------
- * Default rule of thumb: a 2R target at 1.5×ATR risk usually resolves in 12–24 candles;
- * exit on a time stop at 48 candles if neither TP nor SL is hit (the setup has gone stale).
- * When the loaded history has ≥5 resolved past signals, use their real duration instead.
+ * Rule of thumb: 12–24 candles to resolve, time stop at 48 candles.
+ * When a backtest (or the recent window) has ≥5 closed trades, use their real holding time instead.
  */
 export const HOLD_DEFAULT = { minBars: 12, maxBars: 24, stopBars: 48 };
 
-/** Walk each past signal forward: fill → TP or SL. Returns duration stats in candles. */
-export function holdStats(candles, signals, maxLook = 96) {
-  const done = [];
-  for (const g of signals) {
-    let fill = -1;
-    for (let k = g.index + 1; k < Math.min(candles.length, g.index + 5); k++) { // limit valid ~4 candles
-      if (g.side === 'long' ? candles[k].low <= g.limit_price : candles[k].high >= g.limit_price) { fill = k; break; }
-    }
-    if (fill < 0) continue;
-    for (let k = fill; k < Math.min(candles.length, fill + maxLook); k++) {
-      const c = candles[k];
-      const hitSl = g.side === 'long' ? c.low <= g.stop_loss : c.high >= g.stop_loss;
-      const hitTp = g.side === 'long' ? c.high >= g.take_profit : c.low <= g.take_profit;
-      if (hitSl || hitTp) { done.push({ bars: k - fill + 1, win: hitTp && !hitSl }); break; }
-    }
-  }
-  if (!done.length) return { samples: 0 };
-  const bars = done.map((d) => d.bars).sort((a, b) => a - b);
+/** Holding-time stats (in candles) from simulated/closed trades: [{bars}] */
+export function holdStatsFromTrades(trades) {
+  if (!trades?.length) return { samples: 0 };
+  const bars = trades.map((t) => t.bars).sort((a, b) => a - b);
   const q = (p) => bars[Math.min(bars.length - 1, Math.floor(p * (bars.length - 1)))];
-  const winBars = done.filter((d) => d.win).map((d) => d.bars).sort((a, b) => a - b);
-  return {
-    samples: done.length, winRate: Math.round((winBars.length / done.length) * 100),
-    p25: q(0.25), median: q(0.5), p75: q(0.75), p90: q(0.9),
-    medianWinBars: winBars.length ? winBars[Math.floor((winBars.length - 1) / 2)] : null,
-  };
+  const wins = trades.filter((t) => t.r > 0).length;
+  return { samples: trades.length, winRate: Math.round((wins / trades.length) * 100), p25: q(0.25), median: q(0.5), p75: q(0.75), p90: q(0.9) };
 }
 
-/** Holding plan for a timeframe (ms per candle). */
 export function holdingPlan(tfMsPerBar, stats) {
   const useHist = stats && stats.samples >= 5;
   const minBars = useHist ? Math.max(1, stats.p25) : HOLD_DEFAULT.minBars;

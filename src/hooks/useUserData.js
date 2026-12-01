@@ -8,22 +8,27 @@ export function useUserData(user) {
   const [watchlist, setWatchlist] = useState([]);
   const [setups, setSetups] = useState([]);
   const [signals, setSignals] = useState([]);
+  const [backtests, setBacktests] = useState([]);
+  const [events, setEvents] = useState([]);
   const [error, setError] = useState(null);
   const uid = user?.id;
 
   const loadAll = useCallback(async () => {
     if (!uid) return;
-    const [p, s, w, t, g] = await Promise.all([
+    const [p, s, w, t, g, b, e] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
       supabase.from('strategies').select('*').eq('user_id', uid).eq('is_default', true).maybeSingle(),
       supabase.from('watchlist').select('*').order('created_at'),
       supabase.from('trade_setups').select('*').order('sort_order').order('created_at', { ascending: false }),
       supabase.from('signals').select('*').order('created_at', { ascending: false }).limit(200),
+      supabase.from('backtests').select('id,symbol,timeframe,bars,source,params,metrics,oos_metrics,calibration,grade,created_at').order('created_at', { ascending: false }).limit(60),
+      supabase.from('market_events').select('*').order('starts_at'),
     ]);
-    const err = [p, s, w, t, g].find((r) => r.error)?.error;
+    const err = [p, s, w, t, g, b, e].find((r) => r.error)?.error;
     if (err) setError(err.message);
     setProfile(p.data); if (s.data) setStrategy(s.data);
     setWatchlist(w.data || []); setSetups(t.data || []); setSignals(g.data || []);
+    setBacktests(b.data || []); setEvents(e.data || []);
   }, [uid]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
@@ -79,8 +84,19 @@ export function useUserData(user) {
       const row = await wrap(supabase.from('trade_setups').update(patch).eq('id', id).select().single());
       setSetups((s) => s.map((x) => (x.id === id ? row : x)));
     },
+    saveBacktest: async (row) => {
+      const r = await wrap(supabase.from('backtests').insert({ user_id: uid, ...row }).select('id,symbol,timeframe,bars,source,params,metrics,oos_metrics,calibration,grade,created_at').single());
+      setBacktests((x) => [r, ...x]);
+      return r;
+    },
+    deleteBacktest: async (id) => { await wrap(supabase.from('backtests').delete().eq('id', id)); setBacktests((x) => x.filter((y) => y.id !== id)); },
+    addEvent: async (ev) => {
+      const r = await wrap(supabase.from('market_events').insert({ user_id: uid, ...ev }).select().single());
+      setEvents((x) => [...x, r].sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)));
+    },
+    deleteEvent: async (id) => { await wrap(supabase.from('market_events').delete().eq('id', id)); setEvents((x) => x.filter((y) => y.id !== id)); },
     deleteSetup: async (id) => { await wrap(supabase.from('trade_setups').delete().eq('id', id)); setSetups((s) => s.filter((x) => x.id !== id)); },
   };
 
-  return { profile, strategy, watchlist, setups, signals, error, clearError: () => setError(null), reload: loadAll, ...api };
+  return { profile, strategy, watchlist, setups, signals, backtests, events, error, clearError: () => setError(null), reload: loadAll, ...api };
 }

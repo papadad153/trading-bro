@@ -15,6 +15,13 @@ Futures crypto signal app — live charts, indicators, and **buy/sell limit-orde
 
 > Signals are indicator-based and informational only — not financial advice. The app does not place orders; you place the limit order on your exchange.
 
+## Strategy v2 (grade-S framework)
+- **Signals** — EMA cross, RSI, MACD, Bollinger, EMA200 plus independent filters: **higher-timeframe trend** (15m→4H, 1H→4H, 4H→1D, no lookahead), **ADX regime** (skips ranging markets), **volume confirmation**. Blocked setups show *why* they were filtered.
+- **Entries/exits** — limit at an EMA21 pullback, stop beyond swing structure (+0.2 ATR, clamped 0.75–3 ATR), **TP1 at 1R (50%) → stop to breakeven → ATR trailing runner**, time stop.
+- **Backtest** (`/backtest`) — paged history (Crypto.com/Binance/Bybit), simulates the exact live rules with maker/taker fees, slippage and funding; conservative same-candle handling. Reports expectancy (R), profit factor, max drawdown, SQN, in-sample vs out-of-sample, per-coin results, exit breakdown, equity curve and an **S–F grade**. Results calibrate the live score ("this band won 58%, +0.3R").
+- **Risk guardrails** — daily loss limit (R) and losing-streak pause, max open positions and total open risk (crypto treated as one correlated bucket), leverage capped so liquidation sits beyond the stop, news blackout windows, optional weekend filter, funding-rate crowding warning. Overrides are logged on the trade.
+- **Journal** — paper/live mode, R-multiple, best/worst excursion (MFE/MAE), fees; History "What's working" breakdown by coin, timeframe, side, SGT hour, weekday and score band.
+
 ## Database (Supabase)
 Schema in `supabase/migrations/0001_init.sql` (already applied to project `fddkiefcrduaqzjtubyn`):
 
@@ -24,7 +31,9 @@ Schema in `supabase/migrations/0001_init.sql` (already applied to project `fddki
 | `strategies` | Signal-engine parameters (one default per user) |
 | `watchlist` | Symbols per user |
 | `signals` | Generated buy/sell limit triggers (entry, SL, TP, confidence, reasons, status, expiry) |
-| `trade_setups` | Kanban cards: stage, side, limit/SL/TP, qty, leverage, **due_at**, exit, P&L |
+| `trade_setups` | Kanban cards: stage, side, limit/SL/TP1, qty, leverage, **due_at**, exit, P&L, R, MAE/MFE, paper/live |
+| `backtests` | Saved backtest metrics, out-of-sample metrics, score calibration and grade |
+| `market_events` | News blackout windows |
 
 All tables use Row Level Security (`user_id = auth.uid()`). A trigger seeds a profile, default strategy and starter watchlist on sign-up. `signals` and `trade_setups` are on Supabase Realtime.
 

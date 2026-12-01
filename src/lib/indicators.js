@@ -105,3 +105,33 @@ export function vwap(candles, period = 50) {
   }
   return out;
 }
+
+// Wilder's ADX — trend strength (0–100). >20–25 = trending, <20 = ranging.
+export function adx(candles, period = 14) {
+  const n = candles.length, out = new Array(n).fill(null);
+  if (n < period * 2 + 1) return out;
+  const tr = [0], pdm = [0], ndm = [0];
+  for (let i = 1; i < n; i++) {
+    const c = candles[i], p = candles[i - 1];
+    const up = c.high - p.high, dn = p.low - c.low;
+    pdm.push(up > dn && up > 0 ? up : 0);
+    ndm.push(dn > up && dn > 0 ? dn : 0);
+    tr.push(Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close)));
+  }
+  let atr = 0, sp = 0, sn = 0;
+  for (let i = 1; i <= period; i++) { atr += tr[i]; sp += pdm[i]; sn += ndm[i]; }
+  const dx = new Array(n).fill(null);
+  for (let i = period; i < n; i++) {
+    if (i > period) { atr = atr - atr / period + tr[i]; sp = sp - sp / period + pdm[i]; sn = sn - sn / period + ndm[i]; }
+    const pdi = atr ? (100 * sp) / atr : 0, ndi = atr ? (100 * sn) / atr : 0;
+    dx[i] = pdi + ndi ? (100 * Math.abs(pdi - ndi)) / (pdi + ndi) : 0;
+  }
+  let a = 0;
+  for (let i = period; i < period * 2; i++) a += dx[i];
+  a /= period; out[period * 2 - 1] = a;
+  for (let i = period * 2; i < n; i++) { a = (a * (period - 1) + dx[i]) / period; out[i] = a; }
+  return out;
+}
+
+export const lowest = (candles, i, lookback) => { let m = Infinity; for (let k = Math.max(0, i - lookback + 1); k <= i; k++) m = Math.min(m, candles[k].low); return m; };
+export const highest = (candles, i, lookback) => { let m = -Infinity; for (let k = Math.max(0, i - lookback + 1); k <= i; k++) m = Math.max(m, candles[k].high); return m; };

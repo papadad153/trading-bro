@@ -63,7 +63,7 @@ test('trigger sits between price and limit', () => {
   }
 });
 
-import { holdingPlan, holdStats, fmtDuration } from '../src/lib/signals.js';
+import { holdingPlan, fmtDuration } from '../src/lib/signals.js';
 test('holding plan defaults scale with timeframe', () => {
   const h = holdingPlan(3600e3, { samples: 0 });
   assert.equal(h.source, 'default');

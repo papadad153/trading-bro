@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { fmtPrice, fmtDue, fmtMoney as fmtUsd, baseAsset } from '../lib/format.js';
 import { fmtDuration } from '../lib/signals.js';
+import { closeOut } from '../lib/risk.js';
 
 export const STAGES = [
   { key: 'watching', label: 'Watching', hint: 'Ideas to monitor' },
@@ -38,8 +39,9 @@ export default function Board({ data, tickers, onEdit, onNew }) {
     const patch = { stage, ...(stage === 'closed' ? { closed_at: new Date().toISOString() } : {}) };
     if (stage === 'closed' && s.exit_price == null) {
       const px = tickers[s.symbol]?.price;
-      if (px) { patch.exit_price = px; patch.pnl = calcPnl(s, px); }
+      if (px) Object.assign(patch, closeOut(s, px, data.strategy));
     }
+    if (stage === 'in_position' && !s.filled_at) Object.assign(patch, { filled_at: new Date().toISOString(), initial_stop: s.initial_stop ?? s.stop_loss });
     data.updateSetup(id, patch);
   };
 
@@ -78,7 +80,7 @@ export default function Board({ data, tickers, onEdit, onNew }) {
               <div className="col-head"><b>{st.label}</b><span className="count">{cards.length}</span></div>
               <div className="muted small col-hint">{st.hint}</div>
               {cards.map((s) => (
-                <SetupCard key={s.id} s={s} price={tickers[s.symbol]?.price}
+                <SetupCard key={s.id} s={s} price={tickers[s.symbol]?.price} strategy={data.strategy}
                   onDragStart={() => setDragId(s.id)} onClick={() => onEdit(s)}
                   onNext={si < STAGES.length - 1 ? () => move(s.id, STAGES[si + 1].key) : null} />
               ))}
@@ -91,32 +93,34 @@ export default function Board({ data, tickers, onEdit, onNew }) {
   );
 }
 
+/** Gross P&L (no fees) — used for quick estimates. */
 export function calcPnl(s, exit) {
   if (!s.quantity || !s.limit_price) return null;
   const d = s.side === 'long' ? exit - s.limit_price : s.limit_price - exit;
   return +(d * s.quantity).toFixed(2);
 }
 
-function SetupCard({ s, price, onDragStart, onClick, onNext }) {
+function SetupCard({ s, price, strategy, onDragStart, onClick, onNext }) {
   const due = fmtDue(s.due_at);
   const rr = s.limit_price && s.stop_loss && s.take_profit ? Math.abs(s.take_profit - s.limit_price) / Math.abs(s.limit_price - s.stop_loss) : null;
-  const live = s.stage === 'in_position' && price ? calcPnl(s, price) : null;
+  const live = s.stage === 'in_position' && price && s.quantity ? closeOut(s, price, strategy) : null;
   return (
     <div className={`setup ${s.side}`} draggable onDragStart={onDragStart} onClick={onClick}>
       <div className="row between">
-        <div className="row gap-s"><b>{baseAsset(s.symbol)}</b><span className={`badge sm ${s.side}`}>{s.side === 'long' ? 'LONG' : 'SHORT'}</span><span className="tag">{s.leverage}x</span></div>
+        <div className="row gap-s"><b>{baseAsset(s.symbol)}</b><span className={`badge sm ${s.side}`}>{s.side === 'long' ? 'LONG' : 'SHORT'}</span><span className="tag">{s.leverage}x</span>{s.is_paper !== false && <span className="mode-tag paper sm">PAPER</span>}</div>
         <span className="muted small">{s.timeframe}</span>
       </div>
       <div className="lv">
         {s.trigger_price && <span>Trig <b>{fmtPrice(+s.trigger_price)}</b></span>}
         <span>Limit <b>{fmtPrice(s.limit_price)}</b></span>
         <span>SL <b className="down">{fmtPrice(s.stop_loss)}</b></span>
-        <span>TP <b className="up">{fmtPrice(s.take_profit)}</b></span>
+        {s.tp1 ? <span>TP1 <b className="up">{fmtPrice(+s.tp1)}</b>{s.tp1_hit ? ' ✓' : ''}</span> : <span>TP <b className="up">{fmtPrice(s.take_profit)}</b></span>}
       </div>
+      {s.tp1_hit && s.stage === 'in_position' && <div className="small up">TP1 taken · stop at {+s.stop_loss === +s.limit_price ? 'breakeven' : `${fmtPrice(+s.stop_loss)} (trailing)`}</div>}
       <div className="row between small">
         <span className="muted">{rr ? `R:R 1:${rr.toFixed(1)}` : ''}{price ? ` · now ${fmtPrice(price)}` : ''}</span>
-        {live != null && <b className={live >= 0 ? 'up' : 'down'}>{fmtUsd(live)}</b>}
-        {s.stage === 'closed' && s.pnl != null && <b className={s.pnl >= 0 ? 'up' : 'down'}>{fmtUsd(+s.pnl)}</b>}
+        {live && <b className={live.pnl >= 0 ? 'up' : 'down'}>{fmtUsd(live.pnl)}{live.r_multiple != null ? ` · ${live.r_multiple >= 0 ? '+' : ''}${live.r_multiple.toFixed(2)}R` : ''}</b>}
+        {s.stage === 'closed' && s.pnl != null && <b className={s.pnl >= 0 ? 'up' : 'down'}>{fmtUsd(+s.pnl)}{s.r_multiple != null ? ` · ${+s.r_multiple >= 0 ? '+' : ''}${(+s.r_multiple).toFixed(2)}R` : ''}</b>}
       </div>
       <div className="row between">
         {s.hold_minutes ? <span className="tag" title="Max holding time after fill">⏱ {fmtDuration(s.hold_minutes * 60000)}</span> : null}
