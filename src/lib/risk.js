@@ -151,3 +151,28 @@ export function manageStep(s, px, strategy, now = Date.now()) {
   }
   return Object.keys(patch).length ? { patch, events } : null;
 }
+
+/* ---------- Tradable-market rule ----------
+ * Only trade coin/timeframe pairs whose latest backtest (same engine + minimum score) reached the required grade
+ * with at least 30 trades. Backtests older than 14 days are flagged as stale.
+ */
+export const GRADE_RANK = { S: 5, A: 4, B: 3, C: 2, D: 1, F: 0 };
+export const STALE_DAYS = 14;
+
+export function latestBacktest(backtests, symbol, tf, strategy) {
+  const engine = strategy?.engine || 'v2', min = +(strategy?.min_score ?? 70);
+  return backtests
+    .filter((b) => b.symbol === symbol && b.timeframe === tf && (b.params?.engine || 'v2') === engine && +(b.params?.min_score ?? 60) === min)
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0] || null;
+}
+
+export function marketStatus(backtests, symbol, tf, strategy, minGrade, now = Date.now()) {
+  const bt = latestBacktest(backtests, symbol, tf, strategy);
+  const stale = !!bt && now - new Date(bt.created_at).getTime() > STALE_DAYS * 864e5;
+  const n = +(bt?.metrics?.n ?? 0);
+  if (!minGrade) return { ok: true, off: true, bt, stale, reason: null };
+  if (!bt) return { ok: false, bt, stale, reason: `Not backtested yet (${strategy?.engine === 'classic' ? 'Classic' : 'v2'}, score ${strategy?.min_score ?? 70}+)` };
+  if (n < 30) return { ok: false, bt, stale, reason: `Backtest has only ${n} trades (needs 30+)` };
+  if ((GRADE_RANK[bt.grade] ?? -1) < GRADE_RANK[minGrade]) return { ok: false, bt, stale, reason: `Graded ${bt.grade} — needs ${minGrade} or better` };
+  return { ok: true, bt, stale, reason: null };
+}

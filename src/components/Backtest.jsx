@@ -3,9 +3,10 @@ import { createChart } from 'lightweight-charts';
 import { fetchHistory, TIMEFRAMES, tfMs, getProvider, SOURCES } from '../lib/market.js';
 import { HTF, withDefaults, holdStatsFromTrades, fmtDuration } from '../lib/signals.js';
 import { runBacktest, metrics, calibrate, splitIsOos, gradeStrategy, fmtPf, GRADE_RULES } from '../lib/backtest.js';
+import { GRADE_RANK } from '../lib/risk.js';
 import { baseAsset, fmtSgt, fmtPrice, chartTick, chartTime } from '../lib/format.js';
 
-const BAR_OPTIONS = [1000, 2000, 3000, 5000];
+const BAR_OPTIONS = [1000, 3000, 5000, 10000];
 const fmtR = (r) => (r == null || isNaN(r) ? '—' : `${r >= 0 ? '+' : ''}${r.toFixed(2)}R`);
 const stripCurve = ({ curve, ...m }) => m;
 
@@ -61,7 +62,7 @@ export default function Backtest({ data }) {
       const m = metrics(all, riskPct, to - from);
       const { is, oos } = splitIsOos(all);
       const mOos = metrics(oos, riskPct), mIs = metrics(is, riskPct);
-      setResult({ per, all, m, mIs, mOos, g: gradeStrategy(m, mOos), cal: calibrate(all, s.min_score), minScore: s.min_score, hold: holdStatsFromTrades(all), from, to, tf, source: getProvider(), engine: s.engine });
+      setResult({ per, all, m, mIs, mOos, g: gradeStrategy(m, mOos), cal: calibrate(all, s.min_score), minScore: s.min_score, minGrade: p.min_market_grade === undefined ? 'B' : p.min_market_grade, hold: holdStatsFromTrades(all), from, to, tf, source: getProvider(), engine: s.engine });
     } catch (e) { setErr(`Could not load market data: ${e.message}`); }
     setRunning(false);
   };
@@ -128,6 +129,13 @@ function Results({ r, riskPct }) {
   const [showN, setShowN] = useState(25);
   return (
     <>
+      {r.minGrade && (
+        <div className="card tradable-sum">
+          <b>Tradable markets ({TIMEFRAMES.find((t) => t.key === r.tf)?.label}, grade {r.minGrade}+ with 30+ trades):</b>{' '}
+          {r.per.filter((x) => x.m.n >= 30 && (GRADE_RANK[x.g.grade] ?? -1) >= GRADE_RANK[r.minGrade]).map((x) => baseAsset(x.symbol)).join(', ') || 'none'}
+          <span className="muted small"> — live signals now follow these results.</span>
+        </div>
+      )}
       <div className="bt-top">
         <div className={`card grade-card g${g.grade}`}>
           <div className="grade-letter">{g.grade}{g.provisional ? <sup>*</sup> : ''}</div>

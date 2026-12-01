@@ -43,7 +43,7 @@ export default function Settings({ data, user, onSignOut }) {
     await data.updateProfile({
       display_name: p.display_name, default_symbol: p.default_symbol.toUpperCase(), default_timeframe: p.default_timeframe,
       account_size: +p.account_size, risk_per_trade_pct: +p.risk_per_trade_pct, default_leverage: +p.default_leverage, data_source: p.data_source,
-      ...Object.fromEntries(RISK_FIELDS.map(([k]) => [k, +p[k]])), weekend_filter: !!p.weekend_filter, paper_mode: !!p.paper_mode,
+      ...Object.fromEntries(RISK_FIELDS.map(([k]) => [k, +p[k]])), weekend_filter: !!p.weekend_filter, paper_mode: !!p.paper_mode, min_market_grade: p.min_market_grade || null,
     });
     flash('Account & risk saved');
   };
@@ -80,6 +80,13 @@ export default function Settings({ data, user, onSignOut }) {
         <div className="form-grid">
           {RISK_FIELDS.map(([k, label, step]) => <label key={k}>{label}<input type="number" step={step} value={p[k] ?? ''} onChange={(e) => setP({ ...p, [k]: e.target.value })} /></label>)}
         </div>
+        <div className="form-grid">
+          <label>Only trade markets graded
+            <select value={p.min_market_grade ?? ''} onChange={(e) => setP({ ...p, min_market_grade: e.target.value || null })}>
+              <option value="S">S only</option><option value="A">A or better</option><option value="B">B or better (recommended)</option><option value="C">C or better</option><option value="">Off — trade any market</option>
+            </select></label>
+        </div>
+        <p className="muted small">Uses each coin + timeframe's latest backtest with your current strategy and minimum score (30+ trades required). Untested markets don't show signals until you backtest them.</p>
         <label className="check"><input type="checkbox" checked={!!p.weekend_filter} onChange={(e) => setP({ ...p, weekend_filter: e.target.checked })} /> Block new entries on weekends (thin liquidity)</label>
         <label className="check"><input type="checkbox" checked={!!p.paper_mode} onChange={(e) => setP({ ...p, paper_mode: e.target.checked })} /> Paper-trading mode — new board trades are paper trades (recommended for 4–8 weeks before real money)</label>
         <p className="muted small">All open crypto positions are treated as one risk bucket because BTC, ETH and SOL move together. The leverage on each signal is capped so liquidation sits well beyond the stop loss.</p>

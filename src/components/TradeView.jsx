@@ -8,7 +8,7 @@ import {
   alignHtfTrend, withDefaults, HTF,
 } from '../lib/signals.js';
 import { runBacktest } from '../lib/backtest.js';
-import { dailyGuard, exposure, liquidation, blackout, fundingWarning } from '../lib/risk.js';
+import { dailyGuard, exposure, liquidation, blackout, fundingWarning, marketStatus } from '../lib/risk.js';
 import { fmtPrice, fmtPct, fmtUsd, fmtMoney, baseAsset, fmtSgt } from '../lib/format.js';
 import { notify } from '../lib/notify.js';
 
@@ -50,7 +50,12 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
   const htfNow = htfAligned?.[lastIdx];
 
   // Latest backtest for this coin/timeframe → calibration, grade, holding time
-  const bt = useMemo(() => data.backtests.find((b) => b.symbol === symbol && b.timeframe === tf && (b.params?.engine || 'v2') === strategy.engine && (b.params?.min_score ?? 60) === strategy.min_score), [data.backtests, symbol, tf, strategy.engine, strategy.min_score]);
+  const p0 = data.profile || {};
+  const minGrade = p0.min_market_grade === undefined ? 'B' : p0.min_market_grade;
+  const market = useMemo(() => marketStatus(data.backtests, symbol, tf, strategy, minGrade), [data.backtests, symbol, tf, strategy, minGrade]);
+  const bt = market.bt;
+  const [showAnyway, setShowAnyway] = useState(false);
+  useEffect(() => setShowAnyway(false), [symbol, tf]);
   const band = fresh && bt?.calibration?.find((b) => fresh.confidence >= b.lo && fresh.confidence <= b.hi);
   const recentHold = useMemo(() => {
     if (closed.length < 250) return null;
@@ -66,7 +71,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
   const liq = fresh ? liquidation({ side: fresh.side, entry: fresh.limit_price, stop: fresh.stop_loss, leverage: +p.default_leverage || 1, mmrPct: +p.mmr_pct || 0.5 }) : null;
   const lev = liq ? Math.min(+p.default_leverage || 1, liq.maxSafe) : +p.default_leverage;
   const fundWarn = fresh ? fundingWarning(fresh.side, funding?.ratePct) : null;
-  const hardBlocks = [...guard.reasons, ...(expo?.reasons || []), ...(blk ? [blk] : [])];
+  const hardBlocks = [...(market.ok ? [] : [`Market not tradable: ${market.reason}`]), ...guard.reasons, ...(expo?.reasons || []), ...(blk ? [blk] : [])];
 
   // Persist + alert on fresh signals
   const [saved, setSaved] = useState(null);
@@ -88,7 +93,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
     if (existing) { setSaved(existing); return; }
     data.saveSignal(row).then((r) => {
       setSaved(r);
-      if (fresh.index === closed.length - 1) {
+      if (fresh.index === closed.length - 1 && market.ok) {
         const opp = data.setups.filter((x) => x.symbol === symbol && x.stage === 'in_position' && x.side !== fresh.side);
         opp.forEach((x) => notify(`EXIT NOW · ${baseAsset(symbol)} ${x.side.toUpperCase()}`,
           `Trend flipped ${fresh.side === 'long' ? 'up' : 'down'} on ${tf}. Close your ${x.side} near ${fmtPrice(fresh.close)} instead of waiting for the stop.`, 'loss'));
@@ -148,7 +153,9 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
             {htfKey && <span className={`ctx ${htfNow || ''}`}>{tfLabel(htfKey)} trend: <b>{htfNow ? htfNow.toUpperCase() : '…'}</b></span>}
             {now?.adx != null && <span className={`ctx ${now.adx >= strategy.adx_min ? 'up' : 'flat'}`}>ADX <b>{now.adx.toFixed(0)}</b> {now.adx >= strategy.adx_min ? 'trending' : 'ranging'}</span>}
             {funding && <span className={`ctx ${Math.abs(funding.ratePct) >= 0.03 ? 'warn' : ''}`}>Funding <b>{funding.ratePct >= 0 ? '+' : ''}{funding.ratePct.toFixed(4)}%</b>/8h</span>}
-            {bt && <button className={`ctx grade-ctx g${bt.grade}`} onClick={goBacktest} title="Latest backtest">Backtest grade <b>{bt.grade}</b></button>}
+            {bt ? <button className={`ctx grade-ctx g${bt.grade}`} onClick={goBacktest} title="Latest backtest">Backtest grade <b>{bt.grade}</b>{market.stale ? ' · stale' : ''}</button>
+              : <button className="ctx" onClick={goBacktest}>Not backtested</button>}
+            {!market.off && <span className={`ctx ${market.ok ? 'up' : 'warn'}`}><b>{market.ok ? 'Tradable' : 'Not tradable'}</b></span>}
           </div>
           <div className="pills">
             {TIMEFRAMES.map((t) => (
@@ -177,7 +184,20 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
             <span>Signal · {baseAsset(symbol)} {tfLabel(tf)} <span className="tag">{strategy.engine === 'classic' ? 'Classic' : 'v2'}</span></span>
             <span className={`mode-tag ${p.paper_mode ?? true ? 'paper' : 'live'}`}>{p.paper_mode ?? true ? 'PAPER' : 'LIVE'}</span>
           </div>
-          {fresh ? (
+          {fresh && !market.ok && !showAnyway ? (
+            <>
+              <div className="signal-action"><span className="badge neutral">NOT TRADABLE</span><span className="conf muted">{baseAsset(symbol)} {tfLabel(tf)}</span></div>
+              <div className="blocked-box">
+                <b>A {fresh.side === 'long' ? 'long' : 'short'} signal (score {fresh.confidence}) was found, but this market isn't on your tradable list.</b>
+                <ul><li>{market.reason}</li></ul>
+                <div className="muted small">You only trade markets graded {minGrade} or better on the latest backtest. Change this in Settings → Risk guardrails.</div>
+              </div>
+              <div className="row gap">
+                <button className="btn primary" onClick={goBacktest}>Backtest {baseAsset(symbol)} {tfLabel(tf)}</button>
+                <button className="btn ghost sm" onClick={() => setShowAnyway(true)}>Show signal anyway</button>
+              </div>
+            </>
+          ) : fresh ? (
             <>
               <div className="signal-action">
                 <span className={`badge ${fresh.side}`}>{fresh.side === 'long' ? 'BUY LIMIT' : 'SELL LIMIT'}</span>
@@ -208,6 +228,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
 
               <div className="checklist">
                 <div className="card-title small">Pre-trade checklist</div>
+                <Check ok={market.ok} label={market.ok ? (market.off ? 'Tradable-market rule off' : `Market graded ${bt.grade} (${bt.metrics?.n} trades)${market.stale ? ' — backtest is stale, re-run' : ''}`) : market.reason} warn={market.ok && market.stale} />
                 <Check ok={!guard.paused} label={guard.paused ? guard.reasons.join('; ') : `Daily risk OK (${guard.todayR >= 0 ? '+' : ''}${guard.todayR.toFixed(1)}R today)`} />
                 <Check ok={!expo.blocked} label={expo.blocked ? expo.reasons.join('; ') : `Exposure OK (${expo.count} open · ${expo.openRiskR.toFixed(1)}R at risk)`} />
                 <Check ok={liq.safe || lev < +p.default_leverage} label={`Liquidation ≈ ${fmtPrice(liq.liq)} at ${p.default_leverage}x — max safe ${liq.maxSafe}x`} />
@@ -261,7 +282,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
           )}
         </div>
 
-        <MarketsList data={data} tickers={tickers} symbol={symbol} setSymbol={setSymbol} />
+        <MarketsList data={data} tickers={tickers} symbol={symbol} setSymbol={setSymbol} tf={tf} strategy={strategy} minGrade={minGrade} />
 
         <div className="action-bar">
           <button className="btn big long" onClick={() => onNewSetup({ symbol, side: 'long', timeframe: tf, limit_price: price })}>Long</button>

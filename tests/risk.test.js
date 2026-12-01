@@ -54,3 +54,17 @@ test('closeOut charges fees', () => {
   const r = closeOut({ side: 'short', limit_price: 100, stop_loss: 102, quantity: 2, tp1_hit: false }, 102, { maker_fee_pct: 0.02, taker_fee_pct: 0.05 });
   assert.ok(r.pnl < -4 && r.r_multiple < -1);
 });
+
+import { marketStatus } from '../src/lib/risk.js';
+test('tradable-market rule', () => {
+  const st = { engine: 'v2', min_score: 70 };
+  const bt = (grade, n, daysAgo = 1, extra = {}) => ({ symbol: 'SOLUSDT', timeframe: '15m', grade, metrics: { n }, params: { engine: 'v2', min_score: 70, ...extra }, created_at: new Date(now - daysAgo * 864e5).toISOString() });
+  assert.equal(marketStatus([], 'SOLUSDT', '15m', st, 'B', now).ok, false);
+  assert.equal(marketStatus([bt('B', 93)], 'SOLUSDT', '15m', st, 'B', now).ok, true);
+  assert.equal(marketStatus([bt('C', 93)], 'SOLUSDT', '15m', st, 'B', now).ok, false);
+  assert.equal(marketStatus([bt('A', 12)], 'SOLUSDT', '15m', st, 'B', now).ok, false); // too few trades
+  assert.equal(marketStatus([bt('A', 90, 2), bt('C', 90, 1)], 'SOLUSDT', '15m', st, 'B', now).ok, false); // latest wins
+  assert.equal(marketStatus([bt('B', 90, 1, { engine: 'classic' })], 'SOLUSDT', '15m', st, 'B', now).ok, false); // other engine ignored
+  assert.equal(marketStatus([bt('B', 90, 20)], 'SOLUSDT', '15m', st, 'B', now).stale, true);
+  assert.equal(marketStatus([], 'SOLUSDT', '15m', st, null, now).ok, true); // rule off
+});
