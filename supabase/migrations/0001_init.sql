@@ -149,3 +149,8 @@ alter table public.profiles
 -- 0003: trigger price for limit orders
 alter table public.signals add column trigger_price numeric(24,8);
 alter table public.trade_setups add column trigger_price numeric(24,8);
+
+-- 0004: holding period / time stop
+alter table public.signals add column hold_minutes int;
+alter table public.trade_setups add column hold_minutes int;
+alter table public.trade_setups add column filled_at timestamptz;

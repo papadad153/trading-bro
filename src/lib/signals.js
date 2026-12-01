@@ -123,3 +123,61 @@ export function positionSize({ accountSize, riskPct, entry, stop, leverage = 1 }
   const notional = qty * entry;
   return { qty, notional, margin: notional / leverage, riskAmt };
 }
+
+/* ---------------- Holding period ----------------
+ * Default rule of thumb: a 2R target at 1.5×ATR risk usually resolves in 12–24 candles;
+ * exit on a time stop at 48 candles if neither TP nor SL is hit (the setup has gone stale).
+ * When the loaded history has ≥5 resolved past signals, use their real duration instead.
+ */
+export const HOLD_DEFAULT = { minBars: 12, maxBars: 24, stopBars: 48 };
+
+/** Walk each past signal forward: fill → TP or SL. Returns duration stats in candles. */
+export function holdStats(candles, signals, maxLook = 96) {
+  const done = [];
+  for (const g of signals) {
+    let fill = -1;
+    for (let k = g.index + 1; k < Math.min(candles.length, g.index + 5); k++) { // limit valid ~4 candles
+      if (g.side === 'long' ? candles[k].low <= g.limit_price : candles[k].high >= g.limit_price) { fill = k; break; }
+    }
+    if (fill < 0) continue;
+    for (let k = fill; k < Math.min(candles.length, fill + maxLook); k++) {
+      const c = candles[k];
+      const hitSl = g.side === 'long' ? c.low <= g.stop_loss : c.high >= g.stop_loss;
+      const hitTp = g.side === 'long' ? c.high >= g.take_profit : c.low <= g.take_profit;
+      if (hitSl || hitTp) { done.push({ bars: k - fill + 1, win: hitTp && !hitSl }); break; }
+    }
+  }
+  if (!done.length) return { samples: 0 };
+  const bars = done.map((d) => d.bars).sort((a, b) => a - b);
+  const q = (p) => bars[Math.min(bars.length - 1, Math.floor(p * (bars.length - 1)))];
+  const winBars = done.filter((d) => d.win).map((d) => d.bars).sort((a, b) => a - b);
+  return {
+    samples: done.length, winRate: Math.round((winBars.length / done.length) * 100),
+    p25: q(0.25), median: q(0.5), p75: q(0.75), p90: q(0.9),
+    medianWinBars: winBars.length ? winBars[Math.floor((winBars.length - 1) / 2)] : null,
+  };
+}
+
+/** Holding plan for a timeframe (ms per candle). */
+export function holdingPlan(tfMsPerBar, stats) {
+  const useHist = stats && stats.samples >= 5;
+  const minBars = useHist ? Math.max(1, stats.p25) : HOLD_DEFAULT.minBars;
+  const maxBars = useHist ? Math.max(minBars + 1, stats.p75) : HOLD_DEFAULT.maxBars;
+  const stopBars = useHist ? Math.max(maxBars + 2, Math.ceil(stats.p90 * 1.25)) : HOLD_DEFAULT.stopBars;
+  return {
+    source: useHist ? 'history' : 'default',
+    minBars, maxBars, stopBars,
+    minMs: minBars * tfMsPerBar, maxMs: maxBars * tfMsPerBar, stopMs: stopBars * tfMsPerBar,
+    stats: useHist ? stats : null,
+  };
+}
+
+export function fmtDuration(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 60) return `${m} min`;
+  const h = m / 60;
+  if (h < 48) return `${+h.toFixed(h < 10 ? 1 : 0)} h`;
+  const d = h / 24;
+  if (d < 14) return `${+d.toFixed(1)} days`;
+  return `${+(d / 7).toFixed(1)} weeks`;
+}

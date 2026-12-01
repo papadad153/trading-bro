@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { fmtPrice, fmtDue, fmtUsd, baseAsset } from '../lib/format.js';
+import { fmtDuration } from '../lib/signals.js';
 
 export const STAGES = [
   { key: 'watching', label: 'Watching', hint: 'Ideas to monitor' },
   { key: 'limit_set', label: 'Limit Set', hint: 'Limit order placed' },
-  { key: 'in_position', label: 'In Position', hint: 'Filled — manage SL/TP' },
+  { key: 'in_position', label: 'In Position', hint: 'Filled — due date = time stop' },
   { key: 'closed', label: 'Closed', hint: 'Done' },
 ];
 const DUE = ['All', 'Overdue', 'Due 24h', 'No date'];
@@ -118,6 +119,7 @@ function SetupCard({ s, price, onDragStart, onClick, onNext }) {
         {s.stage === 'closed' && s.pnl != null && <b className={s.pnl >= 0 ? 'up' : 'down'}>{fmtUsd(+s.pnl)}</b>}
       </div>
       <div className="row between">
+        {s.hold_minutes ? <span className="tag" title="Max holding time after fill">⏱ {fmtDuration(s.hold_minutes * 60000)}</span> : null}
         {due ? <span className={`due ${due.overdue && s.stage !== 'closed' ? 'overdue' : due.soon ? 'soon' : ''}`}>📅 {due.label}</span> : <span className="due">No due date</span>}
         {onNext && <button className="next" title="Move to next stage" onClick={(e) => { e.stopPropagation(); onNext(); }}>→</button>}
       </div>

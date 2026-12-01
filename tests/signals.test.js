@@ -62,3 +62,12 @@ test('trigger sits between price and limit', () => {
     else assert.ok(s.trigger_price < s.limit_price);
   }
 });
+
+import { holdingPlan, holdStats, fmtDuration } from '../src/lib/signals.js';
+test('holding plan defaults scale with timeframe', () => {
+  const h = holdingPlan(3600e3, { samples: 0 });
+  assert.equal(h.source, 'default');
+  assert.equal(fmtDuration(h.minMs), '12 h'); assert.equal(fmtDuration(h.maxMs), '24 h'); assert.equal(fmtDuration(h.stopMs), '2 days');
+  const s = holdingPlan(900e3, { samples: 8, p25: 4, median: 7, p75: 10, p90: 16, winRate: 50 });
+  assert.equal(s.source, 'history'); assert.ok(s.stopBars >= 20);
+});

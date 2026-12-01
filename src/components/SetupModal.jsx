@@ -11,7 +11,7 @@ export default function SetupModal({ initial, data, onClose }) {
     symbol: initial.symbol || data.profile?.default_symbol || 'BTCUSDT',
     side: initial.side || 'long', stage: initial.stage || 'watching', timeframe: initial.timeframe || '15m',
     trigger_price: initial.trigger_price ?? '', limit_price: initial.limit_price ?? '', stop_loss: initial.stop_loss ?? '', take_profit: initial.take_profit ?? '',
-    quantity: initial.quantity ?? '', leverage: initial.leverage ?? data.profile?.default_leverage ?? 5,
+    quantity: initial.quantity ?? '', hold_hours: initial.hold_minutes ? +(initial.hold_minutes / 60).toFixed(2) : '', leverage: initial.leverage ?? data.profile?.default_leverage ?? 5,
     due_at: toLocalInput(initial.due_at || new Date(Date.now() + 864e5).toISOString()),
     exit_price: initial.exit_price ?? '', notes: initial.notes || '',
   });
@@ -23,7 +23,7 @@ export default function SetupModal({ initial, data, onClose }) {
     const row = {
       symbol: f.symbol.toUpperCase().trim(), side: f.side, stage: f.stage, timeframe: f.timeframe,
       trigger_price: num(f.trigger_price), limit_price: num(f.limit_price), stop_loss: num(f.stop_loss), take_profit: num(f.take_profit),
-      quantity: num(f.quantity), leverage: +f.leverage || 1, due_at: f.due_at ? new Date(f.due_at).toISOString() : null,
+      quantity: num(f.quantity), hold_minutes: f.hold_hours === '' ? null : Math.round(+f.hold_hours * 60), leverage: +f.leverage || 1, due_at: f.due_at ? new Date(f.due_at).toISOString() : null,
       exit_price: num(f.exit_price), notes: f.notes || null,
     };
     if (row.limit_price && row.stop_loss && ((row.side === 'long' && row.stop_loss >= row.limit_price) || (row.side === 'short' && row.stop_loss <= row.limit_price)))
@@ -55,6 +55,7 @@ export default function SetupModal({ initial, data, onClose }) {
           <label>Take profit<input type="number" step="any" value={f.take_profit} onChange={set('take_profit')} /></label>
           <label>Quantity<input type="number" step="any" value={f.quantity} onChange={set('quantity')} /></label>
           <label>Leverage<input type="number" min="1" max="125" value={f.leverage} onChange={set('leverage')} /></label>
+          <label>Max hold (hours)<input type="number" step="any" value={f.hold_hours} onChange={set('hold_hours')} /></label>
           <label>Exit price<input type="number" step="any" value={f.exit_price} onChange={set('exit_price')} placeholder="when closed" /></label>
         </div>
         <label>Notes<textarea rows="2" value={f.notes} onChange={set('notes')} /></label>

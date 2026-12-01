@@ -3,7 +3,7 @@ import PriceChart from './PriceChart.jsx';
 import MarketsList from './MarketsList.jsx';
 import { useCandles } from '../hooks/useMarket.js';
 import { TIMEFRAMES, SOURCES, tfMs } from '../lib/market.js';
-import { computeIndicators, scanSignals, evaluateBar, positionSize, MIN_CONFIDENCE } from '../lib/signals.js';
+import { computeIndicators, scanSignals, evaluateBar, positionSize, holdStats, holdingPlan, fmtDuration, MIN_CONFIDENCE } from '../lib/signals.js';
 import { fmtPrice, fmtPct, fmtUsd, baseAsset } from '../lib/format.js';
 import { notify } from '../lib/notify.js';
 
@@ -21,6 +21,8 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
   const closed = useMemo(() => candles.slice(0, -1), [candles.length, candles[0]?.time, closedTick]); // eslint-disable-line
   const scan = useMemo(() => (closed.length > 50 ? scanSignals(closed, strategy) : { signals: [], ind: null }), [closed, strategy]);
 
+  const stats = useMemo(() => holdStats(closed, scan.signals), [closed, scan]);
+  const hold = useMemo(() => holdingPlan(tfMs(tf), stats), [stats, tf]);
   const latest = scan.signals[scan.signals.length - 1];
   const fresh = latest && latest.index >= closed.length - 3 ? latest : null;
   const scores = useMemo(() => {
@@ -41,7 +43,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
     lastKey.current = key;
     const row = {
       symbol, timeframe: tf, side: fresh.side, trigger_price: fresh.trigger_price, limit_price: fresh.limit_price, stop_loss: fresh.stop_loss,
-      take_profit: fresh.take_profit, confidence: fresh.confidence, reasons: fresh.reasons,
+      take_profit: fresh.take_profit, confidence: fresh.confidence, reasons: fresh.reasons, hold_minutes: Math.round(hold.stopMs / 60000),
       candle_time: new Date(fresh.candle_time * 1000).toISOString(),
       expires_at: new Date((fresh.candle_time * 1000) + tfMs(tf) * 4).toISOString(),
     };
@@ -71,8 +73,9 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
       signal_id: saved?.id ?? null, symbol, timeframe: tf, side: fresh.side, stage: 'limit_set',
       trigger_price: fresh.trigger_price, limit_price: fresh.limit_price, stop_loss: fresh.stop_loss, take_profit: fresh.take_profit,
       quantity: size ? +size.qty.toPrecision(6) : null, leverage: p.default_leverage,
+      hold_minutes: Math.round(hold.stopMs / 60000),
       due_at: new Date(Date.now() + tfMs(tf) * 6).toISOString(),
-      notes: fresh.reasons.join(' · '),
+      notes: `Hold ${fmtDuration(hold.minMs)}–${fmtDuration(hold.maxMs)}; time stop ${fmtDuration(hold.stopMs)} after fill. ` + fresh.reasons.join(' · '),
     });
     if (saved) await data.updateSignal(saved.id, { status: 'taken' });
     return setup;
@@ -138,6 +141,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
                 <div><b>Take profit</b> — {fresh.side === 'long' ? 'sell' : 'buy back'} at {fmtPrice(fresh.take_profit)}</div>
                 <div><b>Cut loss</b> — {fresh.side === 'long' ? 'sell' : 'buy back'} at {fmtPrice(fresh.stop_loss)}</div>
               </div>
+              <HoldBox hold={hold} />
               <ul className="reasons">{fresh.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
               <div className="row gap">
                 <button className="btn primary" disabled={status === 'taken'} onClick={addToBoard}>{status === 'taken' ? 'On board ✓' : 'Add to board'}</button>
@@ -151,6 +155,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
               {scores && (
                 <p className="muted small">Strongest bias now: <b className={scores.side === 'long' ? 'up' : 'down'}>{scores.side.toUpperCase()}</b> at {scores.confidence}%. A trigger fires when a closed candle scores ≥ {MIN_CONFIDENCE}%.</p>
               )}
+              <HoldBox hold={hold} />
               {latest && <p className="muted small">Last trigger: {latest.side === 'long' ? 'BUY' : 'SELL'} @ {fmtPrice(latest.limit_price)} ({closed.length - 1 - latest.index} candles ago)</p>}
             </>
           )}
@@ -163,6 +168,17 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
           <button className="btn big short" onClick={() => onNewSetup({ symbol, side: 'short', timeframe: tf, limit_price: price })}>Short</button>
         </div>
       </aside>
+    </div>
+  );
+}
+
+function HoldBox({ hold }) {
+  return (
+    <div className="hold">
+      <div className="row between"><b>⏱ Holding period</b><span className="tag">{hold.source === 'history' ? `from ${hold.stats.samples} past trades` : 'rule of thumb'}</span></div>
+      <div>Expect TP/SL within <b>{fmtDuration(hold.minMs)} – {fmtDuration(hold.maxMs)}</b> <span className="muted">({hold.minBars}–{hold.maxBars} candles)</span></div>
+      <div>Time stop: <b>exit after {fmtDuration(hold.stopMs)}</b> if neither is hit</div>
+      {hold.stats && <div className="muted small">Median {hold.stats.median} candles · win rate {hold.stats.winRate}% on this chart</div>}
     </div>
   );
 }

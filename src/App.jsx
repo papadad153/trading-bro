@@ -4,6 +4,7 @@ import { useUserData } from './hooks/useUserData.js';
 import { useTickers } from './hooks/useMarket.js';
 import { notify, onToast } from './lib/notify.js';
 import { fmtPrice, baseAsset, fmtUsd } from './lib/format.js';
+import { fmtDuration } from './lib/signals.js';
 import Auth from './components/Auth.jsx';
 import TradeView from './components/TradeView.jsx';
 import Board, { calcPnl } from './components/Board.jsx';
@@ -37,6 +38,7 @@ function Main({ user }) {
   const [modal, setModal] = useState(null);
   const [toasts, setToasts] = useState([]);
   const initDefaults = useRef(false);
+  const timeStopSent = useRef(new Set());
 
   useEffect(() => {
     if (data.profile && !initDefaults.current) {
@@ -57,11 +59,17 @@ function Main({ user }) {
       const px = tickers[s.symbol]?.price; if (!px) return;
       const L = s.side === 'long', name = `${baseAsset(s.symbol)} ${L ? 'LONG' : 'SHORT'}`;
       if (s.stage === 'limit_set' && s.limit_price && (L ? px <= s.limit_price : px >= s.limit_price)) {
-        data.updateSetup(s.id, { stage: 'in_position' });
-        notify(`Limit filled · ${name}`, `${L ? 'Bought' : 'Sold'} @ ${fmtPrice(+s.limit_price)}. Make sure SL ${fmtPrice(+s.stop_loss)} / TP ${fmtPrice(+s.take_profit)} are set.`, 'info');
+        const holdMs = (s.hold_minutes || 0) * 60000;
+        data.updateSetup(s.id, { stage: 'in_position', filled_at: new Date().toISOString(), ...(holdMs ? { due_at: new Date(Date.now() + holdMs).toISOString() } : {}) });
+        notify(`Limit filled · ${name}`, `${L ? 'Bought' : 'Sold'} @ ${fmtPrice(+s.limit_price)}. Set SL ${fmtPrice(+s.stop_loss)} / TP ${fmtPrice(+s.take_profit)}.${holdMs ? ` Time stop: ${fmtDuration(holdMs)}.` : ''}`, 'info');
       } else if (s.stage === 'in_position') {
         const hitTp = s.take_profit && (L ? px >= s.take_profit : px <= s.take_profit);
         const hitSl = s.stop_loss && (L ? px <= s.stop_loss : px >= s.stop_loss);
+        const timeUp = s.hold_minutes && s.filled_at && Date.now() > new Date(s.filled_at).getTime() + s.hold_minutes * 60000;
+        if (timeUp && !hitTp && !hitSl && !timeStopSent.current.has(s.id)) {
+          timeStopSent.current.add(s.id);
+          notify(`Time stop · ${name}`, `Held ${fmtDuration(s.hold_minutes * 60000)} without TP/SL. Consider closing near ${fmtPrice(px)}.`, 'loss');
+        }
         if (hitTp || hitSl) {
           const exit = +(hitTp ? s.take_profit : s.stop_loss);
           const pnl = calcPnl(s, exit);

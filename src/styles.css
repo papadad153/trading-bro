@@ -147,3 +147,4 @@ label { font-size: 12px; color: var(--muted); display: flex; flex-direction: col
 .exit-banner { background: rgba(255,122,69,.14); color: var(--orange); border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px; }
 .plan { background: var(--card2); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.8; margin-bottom: 12px; }
 .levels .span2 { grid-column: span 2; }
+.hold { background: rgba(171,159,242,.08); border: 1px solid rgba(171,159,242,.25); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.7; margin-bottom: 12px; }
