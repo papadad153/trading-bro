@@ -4,9 +4,10 @@ Futures crypto signal app — live charts, indicators, and **buy/sell limit-orde
 
 ## Features
 - **Login** — Supabase email/password auth (sign up, sign in, password reset).
-- **Live chart** — USDⓈ-M perpetuals via Binance public WebSocket (Bybit fallback). Timeframes: 1m · 5m · 15m · 1H · 4H · 1D.
+- **Live chart** — perpetual futures from **Crypto.com Exchange** (default), Binance or Bybit, with automatic fallback. Read-only public data — no API keys, no orders. `api/cdc.js` is a read-only Vercel proxy used only if the browser blocks direct Crypto.com calls. Timeframes: 1m · 5m · 15m · 1H · 4H · 1D.
 - **Indicators** (toggle chips) — EMA 9/21, EMA 200, Bollinger Bands, VWAP, Volume, RSI pane, MACD pane, signal markers.
 - **Buy / Sell triggers** — on each closed candle the engine scores EMA cross, trend (EMA 200), RSI, MACD and Bollinger. A score ≥ 60% fires a **BUY LIMIT** or **SELL LIMIT** with entry, stop loss (ATR-based), take profit (reward:risk), and position size from your risk %. Saved to Supabase, with in-app toast, sound and browser notification.
+- **Exit alerts** — every trigger states where to buy in, take profit and cut loss. If you hold a position and an opposite trigger fires, you get an **EXIT NOW** alert.
 - **Trade Board** — kanban columns by stage (Watching → Limit Set → In Position → Closed), each card with a due date (overdue / due-soon highlighting), drag & drop, filters (side, due, search, sort). Auto-moves cards when the limit fills and when SL/TP is hit, and records P&L.
 - **Signals history** — filter by symbol, side, status, min confidence.
 - **Settings** — account size, risk %, leverage, and every strategy parameter.

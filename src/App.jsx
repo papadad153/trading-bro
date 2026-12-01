@@ -29,7 +29,8 @@ export default function App() {
 
 function Main({ user }) {
   const data = useUserData(user);
-  const tickers = useTickers(8000);
+  const source = data.profile?.data_source || 'cryptocom';
+  const tickers = useTickers(source, 8000);
   const [tab, setTab] = useState('trade');
   const [symbol, setSymbol] = useState('BTCUSDT');
   const [tf, setTf] = useState('15m');
@@ -90,7 +91,7 @@ function Main({ user }) {
       {data.error && <div className="error banner" onClick={data.clearError}>{data.error} (tap to dismiss)</div>}
 
       <main className="content">
-        {tab === 'trade' && <TradeView data={data} tickers={tickers} symbol={symbol} setSymbol={setSymbol} tf={tf} setTf={setTf} onNewSetup={(init) => setModal(init)} />}
+        {tab === 'trade' && <TradeView data={data} tickers={tickers} source={source} symbol={symbol} setSymbol={setSymbol} tf={tf} setTf={setTf} onNewSetup={(init) => setModal(init)} />}
         {tab === 'board' && <Board data={data} tickers={tickers} onEdit={(s) => setModal(s)} onNew={(s) => setModal(s)} />}
         {tab === 'signals' && <SignalsView data={data} tickers={tickers} onOpen={(s) => { setSymbol(s.symbol); setTf(s.timeframe); setTab('trade'); }} />}
         {tab === 'settings' && <Settings data={data} user={user} onSignOut={() => supabase.auth.signOut()} />}

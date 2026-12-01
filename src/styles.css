@@ -141,3 +141,8 @@ label { font-size: 12px; color: var(--muted); display: flex; flex-direction: col
   .action-bar { position: sticky; bottom: 72px; background: linear-gradient(transparent, #000 30%); padding-top: 12px; }
   .filters > input, .filters > select { max-width: none; }
 }
+
+.src { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.src-select { width: auto; padding: 5px 10px; font-size: 12px; border-radius: 999px; }
+.exit-banner { background: rgba(255,122,69,.14); color: var(--orange); border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px; }
+.plan { background: var(--card2); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.8; margin-bottom: 12px; }

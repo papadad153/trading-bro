@@ -1,18 +1,27 @@
-// Public futures market data (USDT-M perpetuals). Binance primary, Bybit fallback.
-// No API keys needed — read-only market data only.
+// Public futures market data (USD-margined perpetuals). Read-only: no API keys, no order placement.
+// Sources: Crypto.com Exchange (default), Binance USDⓈ-M, Bybit linear. Auto-falls back if one is unreachable.
+// App symbols use the "BTCUSDT" form; each provider maps to its own instrument name.
 
 export const TIMEFRAMES = [
-  { key: '1m', label: '1m', ms: 60e3, bybit: '1' },
-  { key: '5m', label: '5m', ms: 300e3, bybit: '5' },
-  { key: '15m', label: '15m', ms: 900e3, bybit: '15' },
-  { key: '1h', label: '1H', ms: 3600e3, bybit: '60' },
-  { key: '4h', label: '4H', ms: 14400e3, bybit: '240' },
-  { key: '1d', label: '1D', ms: 86400e3, bybit: 'D' },
+  { key: '1m', label: '1m', ms: 60e3, bybit: '1', cdc: '1m' },
+  { key: '5m', label: '5m', ms: 300e3, bybit: '5', cdc: '5m' },
+  { key: '15m', label: '15m', ms: 900e3, bybit: '15', cdc: '15m' },
+  { key: '1h', label: '1H', ms: 3600e3, bybit: '60', cdc: '1h' },
+  { key: '4h', label: '4H', ms: 14400e3, bybit: '240', cdc: '4h' },
+  { key: '1d', label: '1D', ms: 86400e3, bybit: 'D', cdc: '1D' },
 ];
 export const tfMs = (tf) => TIMEFRAMES.find((t) => t.key === tf)?.ms ?? 900e3;
+const tfOf = (tf) => TIMEFRAMES.find((t) => t.key === tf);
 
-let provider = null; // 'binance' | 'bybit'
-export const getProvider = () => provider;
+export const SOURCES = [
+  { key: 'cryptocom', label: 'Crypto.com' },
+  { key: 'binance', label: 'Binance' },
+  { key: 'bybit', label: 'Bybit' },
+];
+
+const base = (sym) => sym.replace(/USDT$/, '');
+const cdcInst = (sym) => `${base(sym)}USD-PERP`;
+const fromCdcInst = (i) => (i.endsWith('USD-PERP') ? i.replace('USD-PERP', 'USDT') : null);
 
 async function fetchJson(url) {
   const res = await fetch(url);
@@ -20,67 +29,119 @@ async function fetchJson(url) {
   return res.json();
 }
 
-const binanceKlines = async (symbol, tf, limit) => {
-  const d = await fetchJson(`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${tf}&limit=${limit}`);
-  return d.map((k) => ({ time: k[0] / 1000, open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
-};
-const bybitKlines = async (symbol, tf, limit) => {
-  const iv = TIMEFRAMES.find((t) => t.key === tf).bybit;
-  const d = await fetchJson(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${iv}&limit=${Math.min(limit, 1000)}`);
-  if (d.retCode !== 0) throw new Error(d.retMsg);
-  return d.result.list
-    .map((k) => ({ time: +k[0] / 1000, open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }))
-    .reverse();
+// Crypto.com: call directly; if the browser blocks it (CORS), go through our read-only /api/cdc proxy on Vercel.
+async function cdc(method, params = '') {
+  try { return await fetchJson(`https://api.crypto.com/exchange/v1/public/${method}${params ? `?${params}` : ''}`); }
+  catch { return fetchJson(`/api/cdc?method=${method}${params ? `&${params}` : ''}`); }
+}
+
+const P = {
+  cryptocom: {
+    async klines(symbol, tf, limit) {
+      const d = await cdc('get-candlestick', `instrument_name=${cdcInst(symbol)}&timeframe=${tfOf(tf).cdc}&count=${Math.min(limit, 300)}`);
+      if (d.code !== 0) throw new Error(d.message || 'Crypto.com error');
+      return d.result.data
+        .map((k) => ({ time: k.t / 1000, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v }))
+        .sort((a, b) => a.time - b.time);
+    },
+    async tickers() {
+      const d = await cdc('get-tickers');
+      const out = {};
+      for (const t of d.result.data) {
+        const s = fromCdcInst(t.i);
+        if (s) out[s] = { price: +t.a, changePct: +t.c * 100, volume: +t.vv };
+      }
+      return out;
+    },
+    ws(symbol, tf, onBar) {
+      const ws = new WebSocket('wss://stream.crypto.com/exchange/v1/market');
+      ws.onopen = () => setTimeout(() => ws.readyState === 1 && ws.send(JSON.stringify({
+        id: 1, method: 'subscribe', params: { channels: [`candlestick.${tfOf(tf).cdc}.${cdcInst(symbol)}`] }, nonce: Date.now(),
+      })), 1000); // Crypto.com asks clients to wait ~1s after connect
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        if (m.method === 'public/heartbeat') return ws.send(JSON.stringify({ id: m.id, method: 'public/respond-heartbeat' }));
+        (m.result?.data || []).forEach((k) => onBar({ time: k.t / 1000, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v, closed: false }));
+      };
+      return ws;
+    },
+  },
+  binance: {
+    async klines(symbol, tf, limit) {
+      const d = await fetchJson(`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${tf}&limit=${limit}`);
+      return d.map((k) => ({ time: k[0] / 1000, open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
+    },
+    async tickers() {
+      const d = await fetchJson('https://fapi.binance.com/fapi/v1/ticker/24hr');
+      return Object.fromEntries(d.map((t) => [t.symbol, { price: +t.lastPrice, changePct: +t.priceChangePercent, volume: +t.quoteVolume }]));
+    },
+    ws(symbol, tf, onBar) {
+      const ws = new WebSocket(`wss://fstream.binance.com/ws/${symbol.toLowerCase()}@kline_${tf}`);
+      ws.onmessage = (e) => {
+        const { k } = JSON.parse(e.data);
+        if (k) onBar({ time: k.t / 1000, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v, closed: k.x });
+      };
+      return ws;
+    },
+  },
+  bybit: {
+    async klines(symbol, tf, limit) {
+      const d = await fetchJson(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${tfOf(tf).bybit}&limit=${Math.min(limit, 1000)}`);
+      if (d.retCode !== 0) throw new Error(d.retMsg);
+      return d.result.list.map((k) => ({ time: +k[0] / 1000, open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] })).reverse();
+    },
+    async tickers() {
+      const d = await fetchJson('https://api.bybit.com/v5/market/tickers?category=linear');
+      return Object.fromEntries(d.result.list.map((t) => [t.symbol, { price: +t.lastPrice, changePct: +t.price24hPcnt * 100, volume: +t.turnover24h }]));
+    },
+    ws(symbol, tf, onBar) {
+      const ws = new WebSocket('wss://stream.bybit.com/v5/public/linear');
+      let ping;
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ op: 'subscribe', args: [`kline.${tfOf(tf).bybit}.${symbol}`] }));
+        ping = setInterval(() => ws.readyState === 1 && ws.send('{"op":"ping"}'), 20000);
+      };
+      ws.addEventListener('close', () => clearInterval(ping));
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        (m.data || []).forEach((k) => onBar({ time: k.start / 1000, open: +k.open, high: +k.high, low: +k.low, close: +k.close, volume: +k.volume, closed: k.confirm }));
+      };
+      return ws;
+    },
+  },
 };
 
+let preferred = 'cryptocom';
+let active = null;
+export const setPreferredSource = (s) => { if (P[s]) { preferred = s; active = null; } };
+export const getProvider = () => active;
+const order = () => [active || preferred, ...SOURCES.map((s) => s.key)].filter((v, i, a) => a.indexOf(v) === i);
+
 export async function fetchCandles(symbol, tf, limit = 500) {
-  const order = provider === 'bybit' ? [['bybit', bybitKlines], ['binance', binanceKlines]] : [['binance', binanceKlines], ['bybit', bybitKlines]];
   let lastErr;
-  for (const [name, fn] of order) {
-    try { const c = await fn(symbol, tf, limit); provider = name; return c; } catch (e) { lastErr = e; }
+  for (const name of order()) {
+    try { const c = await P[name].klines(symbol, tf, limit); if (!c.length) throw new Error('no data'); active = name; return c; } catch (e) { lastErr = e; }
   }
   throw lastErr;
 }
 
 export async function fetchTickers() {
-  const tryBinance = async () => {
-    const d = await fetchJson('https://fapi.binance.com/fapi/v1/ticker/24hr');
-    return Object.fromEntries(d.map((t) => [t.symbol, { price: +t.lastPrice, changePct: +t.priceChangePercent, volume: +t.quoteVolume }]));
-  };
-  const tryBybit = async () => {
-    const d = await fetchJson('https://api.bybit.com/v5/market/tickers?category=linear');
-    return Object.fromEntries(d.result.list.map((t) => [t.symbol, { price: +t.lastPrice, changePct: +t.price24hPcnt * 100, volume: +t.turnover24h }]));
-  };
-  if (provider === 'bybit') return tryBybit().catch(tryBinance);
-  return tryBinance().catch(tryBybit);
+  let lastErr;
+  for (const name of order()) {
+    try { return await P[name].tickers(); } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
 }
 
-/** Subscribe to live klines. onBar({time,open,high,low,close,volume,closed}). Returns unsubscribe fn. */
+/** Subscribe to live klines on the active source. onBar({time,open,high,low,close,volume,closed}). Returns unsubscribe fn. */
 export function subscribeKlines(symbol, tf, onBar) {
-  let ws, ping, stopped = false, retry;
+  let ws, stopped = false, retry;
   const connect = () => {
     if (stopped) return;
-    if (provider === 'bybit') {
-      ws = new WebSocket('wss://stream.bybit.com/v5/public/linear');
-      const iv = TIMEFRAMES.find((t) => t.key === tf).bybit;
-      ws.onopen = () => {
-        ws.send(JSON.stringify({ op: 'subscribe', args: [`kline.${iv}.${symbol}`] }));
-        ping = setInterval(() => ws.readyState === 1 && ws.send('{"op":"ping"}'), 20000);
-      };
-      ws.onmessage = (e) => {
-        const m = JSON.parse(e.data);
-        (m.data || []).forEach((k) => onBar({ time: k.start / 1000, open: +k.open, high: +k.high, low: +k.low, close: +k.close, volume: +k.volume, closed: k.confirm }));
-      };
-    } else {
-      ws = new WebSocket(`wss://fstream.binance.com/ws/${symbol.toLowerCase()}@kline_${tf}`);
-      ws.onmessage = (e) => {
-        const { k } = JSON.parse(e.data);
-        if (k) onBar({ time: k.t / 1000, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v, closed: k.x });
-      };
-    }
-    ws.onclose = () => { clearInterval(ping); if (!stopped) retry = setTimeout(connect, 3000); };
-    ws.onerror = () => ws.close();
+    ws = P[active || preferred].ws(symbol, tf, onBar);
+    ws.addEventListener('close', () => { if (!stopped) retry = setTimeout(connect, 3000); });
+    ws.addEventListener('error', () => ws.close());
   };
   connect();
-  return () => { stopped = true; clearTimeout(retry); clearInterval(ping); ws && ws.close(); };
+  return () => { stopped = true; clearTimeout(retry); ws && ws.close(); };
 }

@@ -140,3 +140,8 @@ create policy "own setups" on public.trade_setups for all to authenticated
 -- Realtime for the board
 alter publication supabase_realtime add table public.trade_setups;
 alter publication supabase_realtime add table public.signals;
+
+-- 0002: market data source preference
+alter table public.profiles
+  add column data_source text not null default 'cryptocom'
+  check (data_source in ('cryptocom','binance','bybit'));

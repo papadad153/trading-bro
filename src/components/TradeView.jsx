@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import PriceChart from './PriceChart.jsx';
 import MarketsList from './MarketsList.jsx';
 import { useCandles } from '../hooks/useMarket.js';
-import { TIMEFRAMES, tfMs } from '../lib/market.js';
+import { TIMEFRAMES, SOURCES, tfMs } from '../lib/market.js';
 import { computeIndicators, scanSignals, evaluateBar, positionSize, MIN_CONFIDENCE } from '../lib/signals.js';
 import { fmtPrice, fmtPct, fmtUsd, baseAsset } from '../lib/format.js';
 import { notify } from '../lib/notify.js';
@@ -12,8 +12,8 @@ const INDICATORS = [
   ['volume', 'Volume'], ['rsi', 'RSI'], ['macd', 'MACD'], ['signals', 'Signals'],
 ];
 
-export default function TradeView({ data, tickers, symbol, setSymbol, tf, setTf, onNewSetup }) {
-  const { candles, closedTick, loading, error, live, provider } = useCandles(symbol, tf);
+export default function TradeView({ data, tickers, source, symbol, setSymbol, tf, setTf, onNewSetup }) {
+  const { candles, closedTick, loading, error, live, provider } = useCandles(symbol, tf, source);
   const [toggles, setToggles] = useState({ ema: true, ema200: true, bb: false, vwap: false, volume: true, rsi: true, macd: false, signals: true });
   const strategy = data.strategy;
 
@@ -50,7 +50,10 @@ export default function TradeView({ data, tickers, symbol, setSymbol, tf, setTf,
     data.saveSignal(row).then((r) => {
       setSaved(r);
       if (fresh.index === closed.length - 1) {
-        notify(`${fresh.side === 'long' ? 'BUY' : 'SELL'} ${baseAsset(symbol)} · ${tf}`, `${fresh.side === 'long' ? 'Buy' : 'Sell'} limit @ ${fmtPrice(fresh.limit_price)} · SL ${fmtPrice(fresh.stop_loss)} · TP ${fmtPrice(fresh.take_profit)}`);
+        const opp = data.setups.filter((x) => x.symbol === symbol && x.stage === 'in_position' && x.side !== fresh.side);
+        opp.forEach((x) => notify(`EXIT NOW · ${baseAsset(symbol)} ${x.side.toUpperCase()}`,
+          `Trend flipped ${fresh.side === 'long' ? 'up' : 'down'} on ${tf}. Close your ${x.side} near ${fmtPrice(fresh.close)} instead of waiting for SL.`, 'loss'));
+        notify(`${fresh.side === 'long' ? 'BUY' : 'SELL'} ${baseAsset(symbol)} · ${tf}`, `${fresh.side === 'long' ? 'Long: buy' : 'Short: sell'} limit @ ${fmtPrice(fresh.limit_price)} · SL ${fmtPrice(fresh.stop_loss)} · TP ${fmtPrice(fresh.take_profit)}`);
       }
     }).catch(() => {});
   }, [fresh?.candle_time, fresh?.side, symbol, tf]); // eslint-disable-line
@@ -61,6 +64,7 @@ export default function TradeView({ data, tickers, symbol, setSymbol, tf, setTf,
   const p = data.profile || { account_size: 1000, risk_per_trade_pct: 1, default_leverage: 5 };
   const size = fresh ? positionSize({ accountSize: +p.account_size, riskPct: +p.risk_per_trade_pct, entry: fresh.limit_price, stop: fresh.stop_loss, leverage: p.default_leverage }) : null;
   const status = saved?.status;
+  const openOpp = fresh ? data.setups.filter((x) => x.symbol === symbol && x.stage === 'in_position' && x.side !== fresh.side) : [];
 
   const addToBoard = async () => {
     const setup = await data.createSetup({
@@ -84,9 +88,15 @@ export default function TradeView({ data, tickers, symbol, setSymbol, tf, setTf,
               <div className="big-price">{fmtUsd(price)}</div>
               <div className={tk?.changePct >= 0 ? 'up' : 'down'}>{fmtPct(tk?.changePct)} <span className="muted small">24h</span></div>
             </div>
-            <div className="live-badge">
-              <span className={`dot ${live ? 'on' : ''}`} /> {live ? 'LIVE' : loading ? 'Loading' : 'Offline'}
-              {provider && <span className="muted small"> · {provider}</span>}
+            <div className="src">
+              <div className="live-badge">
+                <span className={`dot ${live ? 'on' : ''}`} /> {live ? 'LIVE' : loading ? 'Loading' : 'Offline'}
+                {provider && <span className="muted small"> · {SOURCES.find((x) => x.key === provider)?.label}</span>}
+              </div>
+              <select className="src-select" value={source} onChange={(e) => data.updateProfile({ data_source: e.target.value })} title="Market data source">
+                {SOURCES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+              </select>
+              {provider && provider !== source && <div className="muted small">{SOURCES.find((x) => x.key === source)?.label} unreachable — using fallback</div>}
             </div>
           </div>
           <div className="pills">
@@ -120,6 +130,12 @@ export default function TradeView({ data, tickers, symbol, setSymbol, tf, setTf,
                 <div><label>R:R</label><b>1 : {(+strategy.reward_risk).toFixed(1)}</b></div>
                 <div><label>Size ({p.risk_per_trade_pct}% risk)</label><b>{size ? `${fmtPrice(size.qty)} ${baseAsset(symbol)}` : '—'}</b></div>
                 <div><label>Margin @ {p.default_leverage}x</label><b>{size ? fmtUsd(size.margin) : '—'}</b></div>
+              </div>
+              {openOpp.length > 0 && <div className="exit-banner">⚠ You have an open {openOpp[0].side.toUpperCase()} on {baseAsset(symbol)} — this is an <b>exit</b> signal. Consider closing near {fmtPrice(fresh.close)}.</div>}
+              <div className="plan">
+                <div><b>{fresh.side === 'long' ? 'Buy in' : 'Sell (short) in'}</b> at {fmtPrice(fresh.limit_price)}</div>
+                <div><b>Take profit</b> — {fresh.side === 'long' ? 'sell' : 'buy back'} at {fmtPrice(fresh.take_profit)}</div>
+                <div><b>Cut loss</b> — {fresh.side === 'long' ? 'sell' : 'buy back'} at {fmtPrice(fresh.stop_loss)}</div>
               </div>
               <ul className="reasons">{fresh.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
               <div className="row gap">
