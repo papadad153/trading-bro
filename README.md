@@ -5,6 +5,7 @@ Futures crypto signal app — live charts, indicators, and **buy/sell limit-orde
 ## Features
 - **Login** — Supabase email/password auth (sign up, sign in, password reset).
 - **Live chart** — USDⓈ-M perpetual futures from **Binance** (default) with automatic **Bybit** fallback. Read-only public data — no API keys, no orders. Timeframes: 1m · 5m · 15m · 1H · 4H · 1D.
+- **Chart legend** — top-left: colour key and value for each moving average (EMA 9 yellow = fast, EMA 21 blue = slow, EMA 200 white dashed = trend; Bollinger / VWAP when on); values follow the cursor.
 - **Indicators** (toggle chips) — EMA 9/21, EMA 200, Bollinger Bands, VWAP, Volume, RSI pane, MACD pane, signal markers.
 - **Fair Value Gaps (FVG)** — chart display only: 3-candle imbalance zones (green = bullish, red = bearish) with a dashed midpoint line; zones fade when filled. Gaps smaller than 0.1× ATR are ignored. Toggle "FVG" / "Filled FVGs"; the row above the chart shows the nearest unfilled gap below and above price. Not used by the signal engine.
 - **Order blocks** — chart display only (Smart Money Concepts): when a candle closes beyond the latest swing high/low (10-candle pivots), the last opposite candle before the break is marked (blue = bullish, orange = bearish, labelled "OB", dashed midpoint). Status: active → tested → broken (a close through the zone). Toggle "Order blocks" / "Broken OBs"; only blocks from the last 50/100/200 candles (default 100) or all are shown; the row above the chart shows the nearest active block below and above price.

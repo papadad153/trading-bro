@@ -58,7 +58,7 @@ h2 { font-size: 26px; }
 .live-badge { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; background: var(--card2); padding: 6px 10px; border-radius: 999px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); } .dot.on { background: var(--up); box-shadow: 0 0 8px var(--up); animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { opacity: .4; } }
-.chart-wrap { margin: 0 -8px; } .chart-main { height: 380px; } .chart-sub { height: 110px; }
+.chart-wrap { margin: 0 -8px; position: relative; } .chart-main { height: 380px; } .chart-sub { height: 110px; }
 .sub-label { font-size: 11px; color: var(--muted); font-weight: 700; padding: 6px 8px 0; }
 
 .signal-card { border: 1px solid var(--line); }
@@ -257,3 +257,12 @@ label.inline { font-size: 11px; }
 .fib-item.sel { border-color: #1abc9c; color: #1abc9c; }
 .x.sm { width: 20px; height: 20px; font-size: 14px; }
 .chart-main.drawing { cursor: crosshair; }
+.chart-legend { position: absolute; top: 6px; left: 12px; z-index: 3; display: flex; flex-direction: column; gap: 2px; pointer-events: none;
+  background: rgba(28,28,30,0.72); border-radius: 8px; padding: 5px 8px; font-size: 11.5px; }
+.lg-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.lg-swatch { width: 16px; height: 0; border-top: 2px solid var(--c); }
+.lg-swatch.dashed { border-top-style: dashed; }
+.lg-label { color: var(--text); font-weight: 600; }
+.lg-hint { color: var(--muted); }
+.lg-val { font-variant-numeric: tabular-nums; margin-left: 2px; }
+@media (max-width: 1000px) { .chart-legend { font-size: 10.5px; padding: 4px 6px; } }

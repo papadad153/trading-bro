@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createChart, CrosshairMode, LineStyle } from 'lightweight-charts';
 import { vwap } from '../lib/indicators.js';
 import { chartTime, chartTick } from '../lib/format.js';
@@ -36,7 +36,7 @@ function useSubChart(containerRef, enabled, mainChartRef, build) {
   return ref;
 }
 
-export default function PriceChart({ candles, ind, toggles, history, active, fvgZones = [], obZones = [], fibs = [], fibDraw = false, fibMagnet = true, fibExt = false, fibSelected = null, onFibCreate, onFibCancel }) {
+export default function PriceChart({ candles, ind, toggles, history, active, periods = { fast: 9, slow: 21, trend: 200 }, fvgZones = [], obZones = [], fibs = [], fibDraw = false, fibMagnet = true, fibExt = false, fibSelected = null, onFibCreate, onFibCancel }) {
   const mainEl = useRef(null), rsiEl = useRef(null), macdEl = useRef(null);
   const chartRef = useRef(null), s = useRef({}), lines = useRef([]);
   const fitted = useRef(false);
@@ -106,6 +106,15 @@ export default function PriceChart({ candles, ind, toggles, history, active, fvg
   // Order block zones (second primitive so they draw independently)
   useEffect(() => { s.current.ob?.setZones(toggles.ob ? obZones : []); }, [obZones, toggles.ob]);
 
+  // ---- Legend: hovered candle index (null = latest) ----
+  const [hoverIdx, setHoverIdx] = useState(null);
+  useEffect(() => {
+    const chart = chartRef.current; if (!chart) return;
+    const h = (param) => setHoverIdx(param?.logical != null && param.point ? Math.round(param.logical) : null);
+    chart.subscribeCrosshairMove(h);
+    return () => chart.unsubscribeCrosshairMove(h);
+  }, []);
+
   // ---- Fibonacci drawing tool ----
   const candlesRef = useRef(candles); candlesRef.current = candles;
   const drawRef = useRef({ on: false, a: null }); drawRef.current.on = fibDraw;
@@ -169,11 +178,39 @@ export default function PriceChart({ candles, ind, toggles, history, active, fvg
 
   return (
     <div className="chart-wrap">
+      <Legend ind={ind} candles={candles} idx={hoverIdx} toggles={toggles} periods={periods} />
       <div ref={mainEl} className={`chart-main ${fibDraw ? 'drawing' : ''}`} />
       {toggles.rsi && <div className="sub-label">RSI</div>}
       {toggles.rsi && <div ref={rsiEl} className="chart-sub" />}
       {toggles.macd && <div className="sub-label">MACD</div>}
       {toggles.macd && <div ref={macdEl} className="chart-sub" />}
+    </div>
+  );
+}
+
+function Legend({ ind, candles, idx, toggles, periods }) {
+  if (!ind || !candles.length) return null;
+  const n = candles.length;
+  const i = idx == null || idx < 0 || idx >= n ? n - 1 : idx;
+  const v = (arr) => (arr?.[i] == null ? '—' : fmtPrice(arr[i]));
+  const vw = toggles.vwap ? vwap(candles) : null;
+  const items = [
+    toggles.ema && { color: C.amber, label: `EMA ${periods.fast}`, hint: 'fast', value: v(ind.emaFast) },
+    toggles.ema && { color: C.blue, label: `EMA ${periods.slow}`, hint: 'slow', value: v(ind.emaSlow) },
+    toggles.ema200 && { color: '#e8e8ee', dashed: true, label: `EMA ${periods.trend}`, hint: 'trend', value: v(ind.emaTrend) },
+    toggles.bb && { color: '#ab9ff2', label: 'Bollinger 20,2', value: ind.bb.upper[i] == null ? '—' : `${fmtPrice(ind.bb.lower[i])} – ${fmtPrice(ind.bb.upper[i])}` },
+    toggles.vwap && { color: '#d980fa', dashed: true, label: 'VWAP', value: v(vw) },
+  ].filter(Boolean);
+  if (!items.length) return null;
+  return (
+    <div className="chart-legend">
+      {items.map((it) => (
+        <div key={it.label} className="lg-item">
+          <span className={`lg-swatch ${it.dashed ? 'dashed' : ''}`} style={{ '--c': it.color }} />
+          <span className="lg-label">{it.label}</span>{it.hint && <span className="lg-hint">{it.hint}</span>}
+          <span className="lg-val" style={{ color: it.color }}>{it.value}</span>
+        </div>
+      ))}
     </div>
   );
 }

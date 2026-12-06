@@ -213,7 +213,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
           {error && <div className="error">Market data unavailable: {error}</div>}
           {toggles.fvg && <FvgRow zones={fvgAll} price={candles[candles.length - 1]?.close} age={fvgAge} setAge={setFvgAge} />}
           {toggles.ob && <ObRow zones={obAll} price={candles[candles.length - 1]?.close} age={obAge} setAge={setObAge} />}
-          <PriceChart candles={candles} ind={ind} toggles={toggles} history={scan.signals} active={fresh} fvgZones={fvgShown} obZones={obShown}
+          <PriceChart candles={candles} ind={ind} toggles={toggles} history={scan.signals} active={fresh} periods={{ fast: strategy.ema_fast, slow: strategy.ema_slow, trend: strategy.ema_trend }} fvgZones={fvgShown} obZones={obShown}
             fibs={symbolFibs} fibDraw={fib.draw} fibMagnet={fib.magnet} fibExt={fib.ext} fibSelected={fib.selected}
             onFibCreate={async (pts) => { setFib((f) => ({ ...f, draw: false })); const r = await data.addDrawing({ symbol, timeframe: tf, kind: 'fib', ...pts }).catch(() => null); if (r) setFib((f) => ({ ...f, selected: r.id })); }}
             onFibCancel={() => setFib((f) => ({ ...f, draw: false }))} />
