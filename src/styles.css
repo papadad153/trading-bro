@@ -250,3 +250,10 @@ label.inline { font-size: 11px; }
 .age-pick { display: inline-flex; align-items: center; gap: 3px; }
 .age-btn { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--card2); border: 1px solid var(--line); color: var(--muted); }
 .age-btn.on { color: var(--purple); border-color: rgba(171,159,242,.6); background: rgba(171,159,242,.12); }
+.fib-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.fib-bar .chip { margin: 0; }
+.chip.drawing { background: rgba(26,188,156,.18); color: #1abc9c; border-color: rgba(26,188,156,.6); }
+.fib-item { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--card2); border: 1px solid var(--line); cursor: pointer; }
+.fib-item.sel { border-color: #1abc9c; color: #1abc9c; }
+.x.sm { width: 20px; height: 20px; font-size: 14px; }
+.chart-main.drawing { cursor: crosshair; }

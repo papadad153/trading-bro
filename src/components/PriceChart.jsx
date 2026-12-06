@@ -3,6 +3,8 @@ import { createChart, CrosshairMode, LineStyle } from 'lightweight-charts';
 import { vwap } from '../lib/indicators.js';
 import { chartTime, chartTick } from '../lib/format.js';
 import { FvgPrimitive } from '../lib/fvgPrimitive.js';
+import { FibPrimitive, makeTimeToLogical } from '../lib/fibPrimitive.js';
+import { fmtPrice } from '../lib/format.js';
 
 const C = { bg: 'transparent', text: '#9a9aa6', grid: 'rgba(255,255,255,0.04)', up: '#2ec27e', down: '#ff3b5c', purple: '#ab9ff2', amber: '#f5b041', blue: '#5dade2', muted: 'rgba(171,159,242,0.35)' };
 
@@ -34,7 +36,7 @@ function useSubChart(containerRef, enabled, mainChartRef, build) {
   return ref;
 }
 
-export default function PriceChart({ candles, ind, toggles, history, active, fvgZones = [], obZones = [] }) {
+export default function PriceChart({ candles, ind, toggles, history, active, fvgZones = [], obZones = [], fibs = [], fibDraw = false, fibMagnet = true, fibExt = false, fibSelected = null, onFibCreate, onFibCancel }) {
   const mainEl = useRef(null), rsiEl = useRef(null), macdEl = useRef(null);
   const chartRef = useRef(null), s = useRef({}), lines = useRef([]);
   const fitted = useRef(false);
@@ -53,6 +55,8 @@ export default function PriceChart({ candles, ind, toggles, history, active, fvg
     s.current.candles.attachPrimitive(s.current.fvg);
     s.current.ob = new FvgPrimitive();
     s.current.candles.attachPrimitive(s.current.ob);
+    s.current.fib = new FibPrimitive(fmtPrice);
+    s.current.candles.attachPrimitive(s.current.fib);
     return () => { chart.remove(); chartRef.current = null; fitted.current = false; };
   }, []);
 
@@ -102,6 +106,45 @@ export default function PriceChart({ candles, ind, toggles, history, active, fvg
   // Order block zones (second primitive so they draw independently)
   useEffect(() => { s.current.ob?.setZones(toggles.ob ? obZones : []); }, [obZones, toggles.ob]);
 
+  // ---- Fibonacci drawing tool ----
+  const candlesRef = useRef(candles); candlesRef.current = candles;
+  const drawRef = useRef({ on: false, a: null }); drawRef.current.on = fibDraw;
+  const cbRef = useRef({}); cbRef.current = { onFibCreate, onFibCancel, magnet: fibMagnet };
+  useEffect(() => { if (!fibDraw) { drawRef.current.a = null; s.current.fib?.set({ preview: null }); } }, [fibDraw]);
+  useEffect(() => { s.current.fib?.set({ fibs, ext: fibExt, selected: fibSelected, timeToLogical: makeTimeToLogical(candles) }); }, [fibs, fibExt, fibSelected, candles]);
+  useEffect(() => {
+    const chart = chartRef.current; if (!chart) return;
+    // click/hover point → {time, price}; magnet snaps to the nearest open/high/low/close of that candle
+    const pointAt = (param) => {
+      if (!param?.point || param.logical == null) return null;
+      const cs = candlesRef.current; if (!cs.length) return null;
+      let price = s.current.candles.coordinateToPrice(param.point.y); if (price == null) return null;
+      const n = cs.length, idx = Math.round(param.logical), step = n > 1 ? cs[n - 1].time - cs[n - 2].time : 60;
+      const time = idx >= 0 && idx < n ? cs[idx].time : idx >= n ? cs[n - 1].time + (idx - n + 1) * step : cs[0].time + idx * step;
+      if (cbRef.current.magnet && idx >= 0 && idx < n) {
+        const c = cs[idx]; price = [c.open, c.high, c.low, c.close].reduce((best, v) => (Math.abs(v - price) < Math.abs(best - price) ? v : best), c.high);
+      }
+      return { time, price };
+    };
+    const onClick = (param) => {
+      const d = drawRef.current; if (!d.on) return;
+      const pt = pointAt(param); if (!pt) return;
+      if (!d.a) { d.a = pt; s.current.fib.set({ preview: { a_time: pt.time, a_price: pt.price, b_time: pt.time, b_price: pt.price } }); }
+      else {
+        const a = d.a; d.a = null; s.current.fib.set({ preview: null });
+        if (a.price !== pt.price) cbRef.current.onFibCreate?.({ a_time: a.time, a_price: a.price, b_time: pt.time, b_price: pt.price });
+      }
+    };
+    const onMove = (param) => {
+      const d = drawRef.current; if (!d.on || !d.a) return;
+      const pt = pointAt(param); if (!pt) return;
+      s.current.fib.set({ preview: { a_time: d.a.time, a_price: d.a.price, b_time: pt.time, b_price: pt.price } });
+    };
+    const onKey = (e) => { if (e.key === 'Escape' && drawRef.current.on) { drawRef.current.a = null; s.current.fib?.set({ preview: null }); cbRef.current.onFibCancel?.(); } };
+    chart.subscribeClick(onClick); chart.subscribeCrosshairMove(onMove); window.addEventListener('keydown', onKey);
+    return () => { chart.unsubscribeClick(onClick); chart.unsubscribeCrosshairMove(onMove); window.removeEventListener('keydown', onKey); };
+  }, []); // eslint-disable-line
+
   // signal markers
   useEffect(() => {
     const x = s.current; if (!x.candles) return;
@@ -126,7 +169,7 @@ export default function PriceChart({ candles, ind, toggles, history, active, fvg
 
   return (
     <div className="chart-wrap">
-      <div ref={mainEl} className="chart-main" />
+      <div ref={mainEl} className={`chart-main ${fibDraw ? 'drawing' : ''}`} />
       {toggles.rsi && <div className="sub-label">RSI</div>}
       {toggles.rsi && <div ref={rsiEl} className="chart-sub" />}
       {toggles.macd && <div className="sub-label">MACD</div>}

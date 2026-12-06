@@ -44,6 +44,12 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
 
   const ind = useMemo(() => (candles.length ? computeIndicators(candles, strategy) : null), [candles, strategy]);
   // Fair Value Gaps (display only — not used by the signal engine)
+  const [fib, setFib] = useState(() => {
+    const d = { draw: false, magnet: true, ext: false, selected: null };
+    try { return { ...d, ...JSON.parse(localStorage.getItem('tb_fib') || '{}'), draw: false, selected: null }; } catch { return d; }
+  });
+  useEffect(() => { try { localStorage.setItem('tb_fib', JSON.stringify({ magnet: fib.magnet, ext: fib.ext })); } catch { /* ignore */ } }, [fib.magnet, fib.ext]);
+  const symbolFibs = useMemo(() => data.drawings.filter((d) => d.symbol === symbol && d.kind === 'fib'), [data.drawings, symbol]);
   const [fvgAge, setFvgAge] = useState(() => { try { return +(localStorage.getItem('tb_fvg_age') ?? 100); } catch { return 100; } });
   useEffect(() => { try { localStorage.setItem('tb_fvg_age', String(fvgAge)); } catch { /* ignore */ } }, [fvgAge]);
   // fvgAge = max age in candles (0 = no limit): older gaps are hidden from the chart and the summary row
@@ -196,10 +202,14 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
               <button key={k} className={`chip ${toggles[k] ? 'on' : ''}`} onClick={() => setToggles((t) => ({ ...t, [k]: !t[k] }))}>{label}</button>
             ))}
           </div>
+          <FibBar data={data} symbol={symbol} tf={tf} fib={fib} setFib={setFib} />
           {error && <div className="error">Market data unavailable: {error}</div>}
           {toggles.fvg && <FvgRow zones={fvgAll} price={candles[candles.length - 1]?.close} age={fvgAge} setAge={setFvgAge} />}
           {toggles.ob && <ObRow zones={obAll} price={candles[candles.length - 1]?.close} />}
-          <PriceChart candles={candles} ind={ind} toggles={toggles} history={scan.signals} active={fresh} fvgZones={fvgShown} obZones={obShown} />
+          <PriceChart candles={candles} ind={ind} toggles={toggles} history={scan.signals} active={fresh} fvgZones={fvgShown} obZones={obShown}
+            fibs={symbolFibs} fibDraw={fib.draw} fibMagnet={fib.magnet} fibExt={fib.ext} fibSelected={fib.selected}
+            onFibCreate={async (pts) => { setFib((f) => ({ ...f, draw: false })); const r = await data.addDrawing({ symbol, timeframe: tf, kind: 'fib', ...pts }).catch(() => null); if (r) setFib((f) => ({ ...f, selected: r.id })); }}
+            onFibCancel={() => setFib((f) => ({ ...f, draw: false }))} />
         </div>
       </section>
 
@@ -381,6 +391,27 @@ function ObRow({ zones, price }) {
         : <span className="fvg-chip muted">No bullish OB below</span>}
       {bear ? <span className="fvg-chip ob-bear" title="Nearest active bearish order block above price">▼ OB {fmtPrice(bear.bottom)}–{fmtPrice(bear.top)} <span className="muted">mid {fmtPrice(bear.mid)} · +{d(bear.bottom).replace('-', '')}{bear.status === 'tested' ? ' · tested' : ''}</span></span>
         : <span className="fvg-chip muted">No bearish OB above</span>}
+    </div>
+  );
+}
+
+function FibBar({ data, symbol, tf, fib, setFib }) {
+  const list = data.drawings.filter((d) => d.symbol === symbol && d.kind === 'fib');
+  return (
+    <div className="fib-bar">
+      <button className={`chip ${fib.draw ? 'on drawing' : ''}`} onClick={() => setFib((f) => ({ ...f, draw: !f.draw }))} title="Draw a Fibonacci retracement">
+        📐 {fib.draw ? 'Drawing… (Esc to cancel)' : 'Fib'}
+      </button>
+      {fib.draw && <span className="muted small">Click the swing start, then the swing end.</span>}
+      <button className={`chip ${fib.magnet ? 'on' : ''}`} onClick={() => setFib((f) => ({ ...f, magnet: !f.magnet }))} title="Snap to the candle's open/high/low/close">🧲 Magnet</button>
+      <button className={`chip ${fib.ext ? 'on' : ''}`} onClick={() => setFib((f) => ({ ...f, ext: !f.ext }))} title="Show 1.272 / 1.618 extension targets">Extensions</button>
+      {list.map((d, i) => (
+        <span key={d.id} className={`fib-item ${fib.selected === d.id ? 'sel' : ''}`} onClick={() => setFib((f) => ({ ...f, selected: f.selected === d.id ? null : d.id }))} title={`Drawn on ${d.timeframe || '?'}`}>
+          Fib {i + 1} · {fmtPrice(+d.a_price)} → {fmtPrice(+d.b_price)}
+          <button className="x sm" onClick={(e) => { e.stopPropagation(); data.deleteDrawing(d.id); }} title="Delete">×</button>
+        </span>
+      ))}
+      {list.length > 1 && <button className="link small" onClick={() => data.clearDrawings(symbol)}>Clear all</button>}
     </div>
   );
 }

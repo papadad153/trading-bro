@@ -10,12 +10,13 @@ export function useUserData(user) {
   const [signals, setSignals] = useState([]);
   const [backtests, setBacktests] = useState([]);
   const [events, setEvents] = useState([]);
+  const [drawings, setDrawings] = useState([]);
   const [error, setError] = useState(null);
   const uid = user?.id;
 
   const loadAll = useCallback(async () => {
     if (!uid) return;
-    const [p, s, w, t, g, b, e] = await Promise.all([
+    const [p, s, w, t, g, b, e, d] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
       supabase.from('strategies').select('*').eq('user_id', uid).eq('is_default', true).maybeSingle(),
       supabase.from('watchlist').select('*').order('created_at'),
@@ -23,12 +24,13 @@ export function useUserData(user) {
       supabase.from('signals').select('*').order('created_at', { ascending: false }).limit(200),
       supabase.from('backtests').select('id,symbol,timeframe,bars,source,params,metrics,oos_metrics,calibration,grade,created_at').order('created_at', { ascending: false }).limit(60),
       supabase.from('market_events').select('*').order('starts_at'),
+      supabase.from('drawings').select('*').order('created_at'),
     ]);
-    const err = [p, s, w, t, g, b, e].find((r) => r.error)?.error;
+    const err = [p, s, w, t, g, b, e, d].find((r) => r.error)?.error;
     if (err) setError(err.message);
     setProfile(p.data); if (s.data) setStrategy(s.data);
     setWatchlist(w.data || []); setSetups(t.data || []); setSignals(g.data || []);
-    setBacktests(b.data || []); setEvents(e.data || []);
+    setBacktests(b.data || []); setEvents(e.data || []); setDrawings(d.data || []);
   }, [uid]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
@@ -95,8 +97,14 @@ export function useUserData(user) {
       setEvents((x) => [...x, r].sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)));
     },
     deleteEvent: async (id) => { await wrap(supabase.from('market_events').delete().eq('id', id)); setEvents((x) => x.filter((y) => y.id !== id)); },
+    addDrawing: async (row) => {
+      const r = await wrap(supabase.from('drawings').insert({ user_id: uid, ...row }).select().single());
+      setDrawings((x) => [...x, r]); return r;
+    },
+    deleteDrawing: async (id) => { setDrawings((x) => x.filter((y) => y.id !== id)); await wrap(supabase.from('drawings').delete().eq('id', id)); },
+    clearDrawings: async (symbol) => { setDrawings((x) => x.filter((y) => y.symbol !== symbol)); await wrap(supabase.from('drawings').delete().eq('symbol', symbol)); },
     deleteSetup: async (id) => { await wrap(supabase.from('trade_setups').delete().eq('id', id)); setSetups((s) => s.filter((x) => x.id !== id)); },
   };
 
-  return { profile, strategy, watchlist, setups, signals, backtests, events, error, clearError: () => setError(null), reload: loadAll, ...api };
+  return { profile, strategy, watchlist, setups, signals, backtests, events, drawings, error, clearError: () => setError(null), reload: loadAll, ...api };
 }
