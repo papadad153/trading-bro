@@ -63,7 +63,14 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
     return toggles.fvgFilled ? [...fvgAll.filter((z) => z.status === 'filled').slice(-40), ...open] : open;
   }, [fvgAll, toggles.fvgFilled]);
   // Order blocks (display only)
-  const obAll = useMemo(() => (candles.length > 30 ? orderBlocks(candles, { swing: 10 }) : []), [candles]);
+  const [obAge, setObAge] = useState(() => { try { return +(localStorage.getItem('tb_ob_age') ?? 100); } catch { return 100; } });
+  useEffect(() => { try { localStorage.setItem('tb_ob_age', String(obAge)); } catch { /* ignore */ } }, [obAge]);
+  // obAge = max age in candles of the order-block candle (0 = no limit)
+  const obAll = useMemo(() => {
+    if (candles.length <= 30) return [];
+    const z = orderBlocks(candles, { swing: 10 });
+    return obAge > 0 ? z.filter((x) => candles.length - 1 - x.startIndex <= obAge) : z;
+  }, [candles, obAge]);
   const obShown = useMemo(() => {
     const act = obAll.filter((z) => z.status !== 'broken');
     const recent = [...act.filter((z) => z.type === 'bull').slice(-8), ...act.filter((z) => z.type === 'bear').slice(-8)];
@@ -205,7 +212,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
           <FibBar data={data} symbol={symbol} tf={tf} fib={fib} setFib={setFib} />
           {error && <div className="error">Market data unavailable: {error}</div>}
           {toggles.fvg && <FvgRow zones={fvgAll} price={candles[candles.length - 1]?.close} age={fvgAge} setAge={setFvgAge} />}
-          {toggles.ob && <ObRow zones={obAll} price={candles[candles.length - 1]?.close} />}
+          {toggles.ob && <ObRow zones={obAll} price={candles[candles.length - 1]?.close} age={obAge} setAge={setObAge} />}
           <PriceChart candles={candles} ind={ind} toggles={toggles} history={scan.signals} active={fresh} fvgZones={fvgShown} obZones={obShown}
             fibs={symbolFibs} fibDraw={fib.draw} fibMagnet={fib.magnet} fibExt={fib.ext} fibSelected={fib.selected}
             onFibCreate={async (pts) => { setFib((f) => ({ ...f, draw: false })); const r = await data.addDrawing({ symbol, timeframe: tf, kind: 'fib', ...pts }).catch(() => null); if (r) setFib((f) => ({ ...f, selected: r.id })); }}
@@ -379,7 +386,7 @@ function FvgRow({ zones, price, age, setAge }) {
   );
 }
 
-function ObRow({ zones, price }) {
+function ObRow({ zones, price, age, setAge }) {
   if (!price) return null;
   const { bull, bear } = nearestOb(zones, price);
   const act = zones.filter((z) => z.status !== 'broken');
@@ -387,6 +394,11 @@ function ObRow({ zones, price }) {
   return (
     <div className="fvg-row">
       <span className="muted small">Order blocks · {act.filter((z) => z.type === 'bull').length} bullish / {act.filter((z) => z.type === 'bear').length} bearish active</span>
+      <span className="age-pick" title="Hide order blocks older than this many candles">
+        <span className="muted small">last</span>
+        {FVG_AGES.map(([v, l]) => <button key={v} className={`age-btn ${age === v ? 'on' : ''}`} onClick={() => setAge(v)}>{l}</button>)}
+        <span className="muted small">candles</span>
+      </span>
       {bull ? <span className="fvg-chip ob-bull" title="Nearest active bullish order block below price">▲ OB {fmtPrice(bull.bottom)}–{fmtPrice(bull.top)} <span className="muted">mid {fmtPrice(bull.mid)} · {d(bull.top)}{bull.status === 'tested' ? ' · tested' : ''}</span></span>
         : <span className="fvg-chip muted">No bullish OB below</span>}
       {bear ? <span className="fvg-chip ob-bear" title="Nearest active bearish order block above price">▼ OB {fmtPrice(bear.bottom)}–{fmtPrice(bear.top)} <span className="muted">mid {fmtPrice(bear.mid)} · +{d(bear.bottom).replace('-', '')}{bear.status === 'tested' ? ' · tested' : ''}</span></span>
