@@ -245,3 +245,5 @@ label.inline { font-size: 11px; }
 .fvg-chip { padding: 4px 10px; border-radius: 999px; background: var(--card2); border: 1px solid var(--line); }
 .fvg-chip.bull { border-color: rgba(46,194,126,.45); color: var(--up); }
 .fvg-chip.bear { border-color: rgba(255,59,92,.45); color: var(--down); }
+.fvg-chip.ob-bull { border-color: rgba(93,173,226,.5); color: #5dade2; }
+.fvg-chip.ob-bear { border-color: rgba(255,159,67,.5); color: #ff9f43; }

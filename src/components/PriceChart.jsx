@@ -34,7 +34,7 @@ function useSubChart(containerRef, enabled, mainChartRef, build) {
   return ref;
 }
 
-export default function PriceChart({ candles, ind, toggles, history, active, fvgZones = [] }) {
+export default function PriceChart({ candles, ind, toggles, history, active, fvgZones = [], obZones = [] }) {
   const mainEl = useRef(null), rsiEl = useRef(null), macdEl = useRef(null);
   const chartRef = useRef(null), s = useRef({}), lines = useRef([]);
   const fitted = useRef(false);
@@ -51,6 +51,8 @@ export default function PriceChart({ candles, ind, toggles, history, active, fvg
     s.current.vwap = mk('#d980fa', 1.5, LineStyle.Dashed);
     s.current.fvg = new FvgPrimitive();
     s.current.candles.attachPrimitive(s.current.fvg);
+    s.current.ob = new FvgPrimitive();
+    s.current.candles.attachPrimitive(s.current.ob);
     return () => { chart.remove(); chartRef.current = null; fitted.current = false; };
   }, []);
 
@@ -97,6 +99,8 @@ export default function PriceChart({ candles, ind, toggles, history, active, fvg
 
   // Fair Value Gap zones
   useEffect(() => { s.current.fvg?.setZones(toggles.fvg ? fvgZones : []); }, [fvgZones, toggles.fvg]);
+  // Order block zones (second primitive so they draw independently)
+  useEffect(() => { s.current.ob?.setZones(toggles.ob ? obZones : []); }, [obZones, toggles.ob]);
 
   // signal markers
   useEffect(() => {

@@ -8,21 +8,21 @@ import {
   alignHtfTrend, withDefaults, HTF,
 } from '../lib/signals.js';
 import { runBacktest } from '../lib/backtest.js';
-import { fvg, nearestFvg } from '../lib/indicators.js';
+import { fvg, nearestFvg, orderBlocks, nearestOb } from '../lib/indicators.js';
 import { dailyGuard, exposure, liquidation, blackout, fundingWarning, marketStatus } from '../lib/risk.js';
 import { fmtPrice, fmtPct, fmtUsd, fmtMoney, baseAsset, fmtSgt } from '../lib/format.js';
 import { notify } from '../lib/notify.js';
 
 const INDICATORS = [
   ['ema', 'EMA 9/21'], ['ema200', 'EMA 200'], ['bb', 'Bollinger'], ['vwap', 'VWAP'],
-  ['volume', 'Volume'], ['rsi', 'RSI'], ['macd', 'MACD'], ['fvg', 'FVG'], ['fvgFilled', 'Filled FVGs'], ['signals', 'Signals'],
+  ['volume', 'Volume'], ['rsi', 'RSI'], ['macd', 'MACD'], ['fvg', 'FVG'], ['fvgFilled', 'Filled FVGs'], ['ob', 'Order blocks'], ['obBroken', 'Broken OBs'], ['signals', 'Signals'],
 ];
 const tfLabel = (k) => TIMEFRAMES.find((t) => t.key === k)?.label;
 
 export default function TradeView({ data, tickers, source, symbol, setSymbol, tf, setTf, onNewSetup, goBacktest }) {
   const { candles, closedTick, loading, error, live, provider } = useCandles(symbol, tf, source);
   const [toggles, setToggles] = useState(() => {
-    const d = { ema: true, ema200: true, bb: false, vwap: false, volume: true, rsi: true, macd: false, fvg: true, fvgFilled: false, signals: true };
+    const d = { ema: true, ema200: true, bb: false, vwap: false, volume: true, rsi: true, macd: false, fvg: true, fvgFilled: false, ob: true, obBroken: false, signals: true };
     try { return { ...d, ...JSON.parse(localStorage.getItem('tb_toggles') || '{}') }; } catch { return d; }
   });
   useEffect(() => { try { localStorage.setItem('tb_toggles', JSON.stringify(toggles)); } catch { /* ignore */ } }, [toggles]);
@@ -49,6 +49,13 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
     const open = fvgAll.filter((z) => z.status !== 'filled').slice(-40);
     return toggles.fvgFilled ? [...fvgAll.filter((z) => z.status === 'filled').slice(-40), ...open] : open;
   }, [fvgAll, toggles.fvgFilled]);
+  // Order blocks (display only)
+  const obAll = useMemo(() => (candles.length > 30 ? orderBlocks(candles, { swing: 10 }) : []), [candles]);
+  const obShown = useMemo(() => {
+    const act = obAll.filter((z) => z.status !== 'broken');
+    const recent = [...act.filter((z) => z.type === 'bull').slice(-8), ...act.filter((z) => z.type === 'bear').slice(-8)];
+    return toggles.obBroken ? [...obAll.filter((z) => z.status === 'broken').slice(-20), ...recent] : recent;
+  }, [obAll, toggles.obBroken]);
   const closed = useMemo(() => candles.slice(0, -1), [candles.length, candles[0]?.time, closedTick]); // eslint-disable-line
   const htfAligned = useMemo(() => (htf ? alignHtfTrend(closed, ltfMs, htf, htfMs) : null), [closed, htf, ltfMs, htfMs]);
   const scan = useMemo(() => (closed.length > 50 ? scanSignals(closed, strategy, strategy.min_score, htfAligned) : { signals: [], ind: null }), [closed, strategy, htfAligned]);
@@ -184,7 +191,8 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
           </div>
           {error && <div className="error">Market data unavailable: {error}</div>}
           {toggles.fvg && <FvgRow zones={fvgAll} price={candles[candles.length - 1]?.close} />}
-          <PriceChart candles={candles} ind={ind} toggles={toggles} history={scan.signals} active={fresh} fvgZones={fvgShown} />
+          {toggles.ob && <ObRow zones={obAll} price={candles[candles.length - 1]?.close} />}
+          <PriceChart candles={candles} ind={ind} toggles={toggles} history={scan.signals} active={fresh} fvgZones={fvgShown} obZones={obShown} />
         </div>
       </section>
 
@@ -344,6 +352,22 @@ function FvgRow({ zones, price }) {
         : <span className="fvg-chip muted">No bullish gap below</span>}
       {bear ? <span className="fvg-chip bear" title="Nearest unfilled bearish gap above price">▼ {fmtPrice(bear.bottom)}–{fmtPrice(bear.top)} <span className="muted">mid {fmtPrice(bear.mid)} · +{d(bear.bottom).replace('-', '')}{bear.status === 'partial' ? ' · partly filled' : ''}</span></span>
         : <span className="fvg-chip muted">No bearish gap above</span>}
+    </div>
+  );
+}
+
+function ObRow({ zones, price }) {
+  if (!price) return null;
+  const { bull, bear } = nearestOb(zones, price);
+  const act = zones.filter((z) => z.status !== 'broken');
+  const d = (x) => `${(((x - price) / price) * 100).toFixed(2)}%`;
+  return (
+    <div className="fvg-row">
+      <span className="muted small">Order blocks · {act.filter((z) => z.type === 'bull').length} bullish / {act.filter((z) => z.type === 'bear').length} bearish active</span>
+      {bull ? <span className="fvg-chip ob-bull" title="Nearest active bullish order block below price">▲ OB {fmtPrice(bull.bottom)}–{fmtPrice(bull.top)} <span className="muted">mid {fmtPrice(bull.mid)} · {d(bull.top)}{bull.status === 'tested' ? ' · tested' : ''}</span></span>
+        : <span className="fvg-chip muted">No bullish OB below</span>}
+      {bear ? <span className="fvg-chip ob-bear" title="Nearest active bearish order block above price">▼ OB {fmtPrice(bear.bottom)}–{fmtPrice(bear.top)} <span className="muted">mid {fmtPrice(bear.mid)} · +{d(bear.bottom).replace('-', '')}{bear.status === 'tested' ? ' · tested' : ''}</span></span>
+        : <span className="fvg-chip muted">No bearish OB above</span>}
     </div>
   );
 }

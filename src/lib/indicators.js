@@ -184,3 +184,82 @@ export function nearestFvg(zones, price) {
   }
   return { bull, bear };
 }
+
+/**
+ * Order blocks (Smart Money Concepts).
+ *  Swing highs/lows are pivots with `swing` candles on each side (confirmed `swing` candles later).
+ *  Bullish OB: when a candle CLOSES above the latest swing high (break of structure), the order block is the last
+ *  bearish candle (close < open) with the lowest low between that swing high and the break → zone = its low–high.
+ *  Bearish OB: mirror — close below the latest swing low → last bullish candle with the highest high → zone.
+ *  Status: 'open' → 'tested' (price came back into the zone) → 'broken' (a candle closed through the far side).
+ * Returns zones: {kind:'ob', type:'bull'|'bear', top, bottom, mid, startTime, startIndex, breakTime, status, brokenTime, touchedTime}
+ */
+export function orderBlocks(candles, { swing = 10 } = {}) {
+  const n = candles.length, zones = [], active = [];
+  let sh = null, sl = null; // latest confirmed swing high / low {price, index, used}
+  for (let i = 0; i < n; i++) {
+    const c = candles[i];
+    // 1) update active zones with this candle
+    for (let k = active.length - 1; k >= 0; k--) {
+      const z = active[k];
+      if (i <= z.breakIndex) continue;
+      if (z.type === 'bull') {
+        if (c.close < z.bottom) { z.status = 'broken'; z.brokenTime = c.time; active.splice(k, 1); }
+        else if (c.low <= z.top && z.status === 'open') { z.status = 'tested'; z.touchedTime = c.time; }
+      } else {
+        if (c.close > z.top) { z.status = 'broken'; z.brokenTime = c.time; active.splice(k, 1); }
+        else if (c.high >= z.bottom && z.status === 'open') { z.status = 'tested'; z.touchedTime = c.time; }
+      }
+    }
+    // 2) confirm a pivot at p = i - swing
+    const p = i - swing;
+    if (p >= swing) {
+      let isH = true, isL = true;
+      for (let k = p - swing; k <= p + swing; k++) {
+        if (k === p) continue;
+        if (candles[k].high >= candles[p].high) isH = false;
+        if (candles[k].low <= candles[p].low) isL = false;
+      }
+      if (isH) sh = { price: candles[p].high, index: p, used: false };
+      if (isL) sl = { price: candles[p].low, index: p, used: false };
+    }
+    // 3) break of structure → order block
+    if (sh && !sh.used && c.close > sh.price) {
+      sh.used = true;
+      let best = -1, bestAny = -1;
+      for (let k = sh.index; k < i; k++) {
+        if (bestAny < 0 || candles[k].low < candles[bestAny].low) bestAny = k;
+        if (candles[k].close < candles[k].open && (best < 0 || candles[k].low < candles[best].low)) best = k;
+      }
+      const k = best >= 0 ? best : bestAny;
+      if (k >= 0) { const z = mkOb('bull', candles, k, i); zones.push(z); active.push(z); }
+    }
+    if (sl && !sl.used && c.close < sl.price) {
+      sl.used = true;
+      let best = -1, bestAny = -1;
+      for (let k = sl.index; k < i; k++) {
+        if (bestAny < 0 || candles[k].high > candles[bestAny].high) bestAny = k;
+        if (candles[k].close > candles[k].open && (best < 0 || candles[k].high > candles[best].high)) best = k;
+      }
+      const k = best >= 0 ? best : bestAny;
+      if (k >= 0) { const z = mkOb('bear', candles, k, i); zones.push(z); active.push(z); }
+    }
+  }
+  return zones;
+}
+function mkOb(type, candles, k, i) {
+  const ob = candles[k];
+  return { kind: 'ob', type, top: ob.high, bottom: ob.low, mid: (ob.high + ob.low) / 2, startTime: ob.time, startIndex: k,
+    breakTime: candles[i].time, breakIndex: i, status: 'open', brokenTime: null, touchedTime: null };
+}
+
+/** Nearest active bullish order block below price and bearish order block above price. */
+export function nearestOb(zones, price) {
+  let bull = null, bear = null;
+  for (const z of zones) {
+    if (z.status === 'broken') continue;
+    if (z.type === 'bull' && z.top <= price * 1.0000001 && (!bull || z.top > bull.top)) bull = z;
+    if (z.type === 'bear' && z.bottom >= price * 0.9999999 && (!bear || z.bottom < bear.bottom)) bear = z;
+  }
+  return { bull, bear };
+}
