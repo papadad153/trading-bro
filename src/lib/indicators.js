@@ -135,3 +135,52 @@ export function adx(candles, period = 14) {
 
 export const lowest = (candles, i, lookback) => { let m = Infinity; for (let k = Math.max(0, i - lookback + 1); k <= i; k++) m = Math.min(m, candles[k].low); return m; };
 export const highest = (candles, i, lookback) => { let m = -Infinity; for (let k = Math.max(0, i - lookback + 1); k <= i; k++) m = Math.max(m, candles[k].high); return m; };
+
+/**
+ * Fair Value Gaps (3-candle imbalance).
+ *  Bullish FVG: candle[i-2].high < candle[i].low  → zone [high of candle 1, low of candle 3]
+ *  Bearish FVG: candle[i-2].low  > candle[i].high → zone [high of candle 3, low of candle 1]
+ * Tracks mitigation on later candles: 'open' (untouched), 'partial' (price entered the zone), 'filled' (traded through it).
+ * minAtr: ignore gaps smaller than minAtr × ATR(14) (filters noise on 1m/5m).
+ * Returns zones newest last: {type, top, bottom, mid, startTime, startIndex, status, filledTime, touchedTime}
+ */
+export function fvg(candles, { minAtr = 0.1, atrValues = null } = {}) {
+  const a = atrValues || atr(candles, 14);
+  const zones = [];
+  const open = []; // zones not yet filled
+  for (let i = 2; i < candles.length; i++) {
+    const c = candles[i];
+    // 1) update existing open zones with this candle (zones created at i are checked from i+1)
+    for (let k = open.length - 1; k >= 0; k--) {
+      const z = open[k];
+      if (z.type === 'bull') {
+        if (c.low <= z.bottom) { z.status = 'filled'; z.filledTime = c.time; open.splice(k, 1); }
+        else if (c.low < z.top && z.status === 'open') { z.status = 'partial'; z.touchedTime = c.time; }
+      } else {
+        if (c.high >= z.top) { z.status = 'filled'; z.filledTime = c.time; open.splice(k, 1); }
+        else if (c.high > z.bottom && z.status === 'open') { z.status = 'partial'; z.touchedTime = c.time; }
+      }
+    }
+    // 2) new gap formed by candles i-2, i-1, i
+    const c1 = candles[i - 2], min = (a[i] ?? a[i - 1] ?? 0) * minAtr;
+    let z = null;
+    if (c1.high < c.low && c.low - c1.high >= min) z = { type: 'bull', bottom: c1.high, top: c.low };
+    else if (c1.low > c.high && c1.low - c.high >= min) z = { type: 'bear', bottom: c.high, top: c1.low };
+    if (z) {
+      Object.assign(z, { mid: (z.top + z.bottom) / 2, startTime: candles[i - 1].time, startIndex: i - 1, status: 'open', filledTime: null, touchedTime: null });
+      zones.push(z); open.push(z);
+    }
+  }
+  return zones;
+}
+
+/** Nearest unfilled bullish FVG below price and bearish FVG above price. */
+export function nearestFvg(zones, price) {
+  let bull = null, bear = null;
+  for (const z of zones) {
+    if (z.status === 'filled') continue;
+    if (z.type === 'bull' && z.top <= price * 1.0000001 && (!bull || z.top > bull.top)) bull = z;
+    if (z.type === 'bear' && z.bottom >= price * 0.9999999 && (!bear || z.bottom < bear.bottom)) bear = z;
+  }
+  return { bull, bear };
+}

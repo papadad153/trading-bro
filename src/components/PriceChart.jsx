@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createChart, CrosshairMode, LineStyle } from 'lightweight-charts';
 import { vwap } from '../lib/indicators.js';
 import { chartTime, chartTick } from '../lib/format.js';
+import { FvgPrimitive } from '../lib/fvgPrimitive.js';
 
 const C = { bg: 'transparent', text: '#9a9aa6', grid: 'rgba(255,255,255,0.04)', up: '#2ec27e', down: '#ff3b5c', purple: '#ab9ff2', amber: '#f5b041', blue: '#5dade2', muted: 'rgba(171,159,242,0.35)' };
 
@@ -33,7 +34,7 @@ function useSubChart(containerRef, enabled, mainChartRef, build) {
   return ref;
 }
 
-export default function PriceChart({ candles, ind, toggles, history, active }) {
+export default function PriceChart({ candles, ind, toggles, history, active, fvgZones = [] }) {
   const mainEl = useRef(null), rsiEl = useRef(null), macdEl = useRef(null);
   const chartRef = useRef(null), s = useRef({}), lines = useRef([]);
   const fitted = useRef(false);
@@ -48,6 +49,8 @@ export default function PriceChart({ candles, ind, toggles, history, active }) {
     s.current.emaFast = mk(C.amber); s.current.emaSlow = mk(C.blue); s.current.emaTrend = mk('#e8e8ee', 1, LineStyle.Dashed);
     s.current.bbU = mk(C.muted, 1); s.current.bbM = mk(C.muted, 1, LineStyle.Dotted); s.current.bbL = mk(C.muted, 1);
     s.current.vwap = mk('#d980fa', 1.5, LineStyle.Dashed);
+    s.current.fvg = new FvgPrimitive();
+    s.current.candles.attachPrimitive(s.current.fvg);
     return () => { chart.remove(); chartRef.current = null; fitted.current = false; };
   }, []);
 
@@ -91,6 +94,9 @@ export default function PriceChart({ candles, ind, toggles, history, active }) {
     [x.bbU, x.bbM, x.bbL].forEach((l) => l.applyOptions({ visible: !!toggles.bb }));
     x.vwap.applyOptions({ visible: !!toggles.vwap });
   }, [toggles]);
+
+  // Fair Value Gap zones
+  useEffect(() => { s.current.fvg?.setZones(toggles.fvg ? fvgZones : []); }, [fvgZones, toggles.fvg]);
 
   // signal markers
   useEffect(() => {
