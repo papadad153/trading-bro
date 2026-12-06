@@ -247,3 +247,6 @@ label.inline { font-size: 11px; }
 .fvg-chip.bear { border-color: rgba(255,59,92,.45); color: var(--down); }
 .fvg-chip.ob-bull { border-color: rgba(93,173,226,.5); color: #5dade2; }
 .fvg-chip.ob-bear { border-color: rgba(255,159,67,.5); color: #ff9f43; }
+.age-pick { display: inline-flex; align-items: center; gap: 3px; }
+.age-btn { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--card2); border: 1px solid var(--line); color: var(--muted); }
+.age-btn.on { color: var(--purple); border-color: rgba(171,159,242,.6); background: rgba(171,159,242,.12); }

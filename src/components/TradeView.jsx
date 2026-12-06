@@ -44,7 +44,14 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
 
   const ind = useMemo(() => (candles.length ? computeIndicators(candles, strategy) : null), [candles, strategy]);
   // Fair Value Gaps (display only — not used by the signal engine)
-  const fvgAll = useMemo(() => (ind ? fvg(candles, { minAtr: 0.1, atrValues: ind.atr }) : []), [candles, ind]);
+  const [fvgAge, setFvgAge] = useState(() => { try { return +(localStorage.getItem('tb_fvg_age') ?? 100); } catch { return 100; } });
+  useEffect(() => { try { localStorage.setItem('tb_fvg_age', String(fvgAge)); } catch { /* ignore */ } }, [fvgAge]);
+  // fvgAge = max age in candles (0 = no limit): older gaps are hidden from the chart and the summary row
+  const fvgAll = useMemo(() => {
+    if (!ind) return [];
+    const z = fvg(candles, { minAtr: 0.1, atrValues: ind.atr });
+    return fvgAge > 0 ? z.filter((x) => candles.length - 1 - x.startIndex <= fvgAge) : z;
+  }, [candles, ind, fvgAge]);
   const fvgShown = useMemo(() => {
     const open = fvgAll.filter((z) => z.status !== 'filled').slice(-40);
     return toggles.fvgFilled ? [...fvgAll.filter((z) => z.status === 'filled').slice(-40), ...open] : open;
@@ -190,7 +197,7 @@ export default function TradeView({ data, tickers, source, symbol, setSymbol, tf
             ))}
           </div>
           {error && <div className="error">Market data unavailable: {error}</div>}
-          {toggles.fvg && <FvgRow zones={fvgAll} price={candles[candles.length - 1]?.close} />}
+          {toggles.fvg && <FvgRow zones={fvgAll} price={candles[candles.length - 1]?.close} age={fvgAge} setAge={setFvgAge} />}
           {toggles.ob && <ObRow zones={obAll} price={candles[candles.length - 1]?.close} />}
           <PriceChart candles={candles} ind={ind} toggles={toggles} history={scan.signals} active={fresh} fvgZones={fvgShown} obZones={obShown} />
         </div>
@@ -340,7 +347,8 @@ function HoldBox({ hold, source }) {
   );
 }
 
-function FvgRow({ zones, price }) {
+const FVG_AGES = [[50, '50'], [100, '100'], [200, '200'], [0, 'All']];
+function FvgRow({ zones, price, age, setAge }) {
   if (!price) return null;
   const { bull, bear } = nearestFvg(zones, price);
   const open = zones.filter((z) => z.status !== 'filled');
@@ -348,6 +356,11 @@ function FvgRow({ zones, price }) {
   return (
     <div className="fvg-row">
       <span className="muted small">FVG · {open.filter((z) => z.type === 'bull').length} bullish / {open.filter((z) => z.type === 'bear').length} bearish unfilled</span>
+      <span className="age-pick" title="Hide gaps older than this many candles">
+        <span className="muted small">last</span>
+        {FVG_AGES.map(([v, l]) => <button key={v} className={`age-btn ${age === v ? 'on' : ''}`} onClick={() => setAge(v)}>{l}</button>)}
+        <span className="muted small">candles</span>
+      </span>
       {bull ? <span className="fvg-chip bull" title="Nearest unfilled bullish gap below price">▲ {fmtPrice(bull.bottom)}–{fmtPrice(bull.top)} <span className="muted">mid {fmtPrice(bull.mid)} · {d(bull.top)}{bull.status === 'partial' ? ' · partly filled' : ''}</span></span>
         : <span className="fvg-chip muted">No bullish gap below</span>}
       {bear ? <span className="fvg-chip bear" title="Nearest unfilled bearish gap above price">▼ {fmtPrice(bear.bottom)}–{fmtPrice(bear.top)} <span className="muted">mid {fmtPrice(bear.mid)} · +{d(bear.bottom).replace('-', '')}{bear.status === 'partial' ? ' · partly filled' : ''}</span></span>
